@@ -1,0 +1,37 @@
+[workspace]
+members = [
+    "crates/murmur-core",
+    "crates/murmurd",
+    "crates/murmur-overlay",
+    "crates/murmurctl",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Tommy Othen <42751764+tommyothen@users.noreply.github.com>"]
+license = "MIT"
+
+[workspace.dependencies]
+# Shared
+murmur-core = { path = "crates/murmur-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+anyhow = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Config hot-reload
+notify = "7"
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+owo-colors = "4"
+
+# TUI
+ratatui = "0.29"
+crossterm = "0.28"

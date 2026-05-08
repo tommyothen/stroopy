@@ -1,0 +1,27 @@
+mod audio;
+mod asr;
+mod chime;
+mod config;
+mod hotkey;
+mod inject;
+mod ipc;
+mod levels;
+mod llm;
+mod overlay;
+mod pipeline;
+
+use anyhow::Result;
+use tracing::info;
+use tracing_subscriber::{EnvFilter, fmt};
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    fmt()
+        .with_env_filter(EnvFilter::from_default_env().add_directive("murmurd=info".parse()?))
+        .init();
+
+    let cfg = config::load_or_default()?;
+    info!("murmurd starting — socket: {}", cfg.ipc.socket_path.display());
+
+    pipeline::run(cfg).await
+}

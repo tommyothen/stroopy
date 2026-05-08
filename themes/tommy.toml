@@ -1,0 +1,23 @@
+name = "Tommy"
+
+[colors]
+accent = "#8DDEFC"
+background = "#0E1014"
+text = "#B5BBD9"
+muted = "#565967"
+error = "#E27878"
+success = "#A4D67E"
+
+[font]
+family = "JetBrainsMono Nerd Font"
+size = 13.0
+
+[overlay]
+border_radius = 26.0
+padding = 14.0
+blur = true
+glow = 0.5
+bar_count = 18
+bar_spacing = 2.5
+bar_radius = 1.5
+bar_min_height = 2.0

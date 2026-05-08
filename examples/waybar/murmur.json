@@ -1,0 +1,16 @@
+{
+    "custom/murmur": {
+        "exec": "murmurctl status --json",
+        "interval": 1,
+        "return-type": "json",
+        "tooltip": true,
+        "on-click": "murmurctl stop",
+        "format": "{}",
+        "format-icons": {
+            "idle": "",
+            "recording": "",
+            "processing": "",
+            "offline": ""
+        }
+    }
+}
