@@ -16,20 +16,6 @@ use llama_cpp_2::{
 };
 use murmur_core::config::LlmConfig;
 use std::num::NonZeroU32;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-use tokio::sync::watch;
-
-const SYSTEM_PROMPT: &str = "You are a transcription cleanup assistant. The user dictated a message that was transcribed by Whisper. Output ONLY the cleaned text — no preamble, no quotes, no commentary, no explanation.
-
-Rules:
-- Remove filler words (um, uh, er, like, you know, I mean when used as filler).
-- Add proper punctuation and capitalization.
-- Resolve inline self-corrections (\"scratch that, I meant X\" → just X; \"actually, make that Y\" → just Y).
-- Fix obvious mis-transcriptions when context makes them clear.
-- Preserve the speaker's voice, vocabulary and tone — do not paraphrase or summarize.
-- Do not add new content. Do not answer questions in the dictation.
-- If the input is already clean, return it unchanged (with punctuation if missing).";
 
 pub struct Llm {
     backend: LlamaBackend,
@@ -63,14 +49,15 @@ impl Llm {
         Ok(Self { backend, model, cfg: cfg.clone() })
     }
 
-    pub fn cleanup(&self, raw: &str) -> Result<String> {
+    pub fn cleanup(&self, system_prompt: &str, raw: &str) -> Result<String> {
         let raw = raw.trim();
         if raw.is_empty() {
             return Ok(String::new());
         }
 
         let started = std::time::Instant::now();
-        let prompt = build_qwen_prompt(SYSTEM_PROMPT, raw);
+        tracing::debug!("LLM cleanup: enter ({} chars)", raw.len());
+        let prompt = build_qwen_prompt(system_prompt, raw);
 
         let n_ctx = NonZeroU32::new(self.cfg.context_size)
             .ok_or_else(|| anyhow!("context_size must be > 0"))?;
@@ -78,10 +65,12 @@ impl Llm {
             .with_n_ctx(Some(n_ctx))
             .with_n_batch(self.cfg.context_size);
 
+        tracing::debug!("LLM cleanup: creating context");
         let mut ctx = self
             .model
             .new_context(&self.backend, ctx_params)
             .context("new llama context")?;
+        tracing::debug!("LLM cleanup: context created ({}ms)", started.elapsed().as_millis());
 
         let tokens = self
             .model
@@ -91,6 +80,7 @@ impl Llm {
         if n_prompt as u32 >= self.cfg.context_size {
             anyhow::bail!("Prompt too long ({} tokens) for context ({})", n_prompt, self.cfg.context_size);
         }
+        tracing::debug!("LLM cleanup: {} prompt tokens", n_prompt);
 
         let mut batch = LlamaBatch::new(self.cfg.context_size as usize, 1);
         for (i, token) in tokens.iter().enumerate() {
@@ -100,6 +90,7 @@ impl Llm {
                 .map_err(|e| anyhow!("batch add: {e:?}"))?;
         }
         ctx.decode(&mut batch).context("initial decode")?;
+        tracing::debug!("LLM cleanup: initial decode done ({}ms)", started.elapsed().as_millis());
 
         // Greedy sampling — fastest, deterministic. Cleanup is not creative writing.
         let mut sampler = LlamaSampler::greedy();
@@ -108,6 +99,7 @@ impl Llm {
         let mut detok_buf: Vec<u8> = Vec::new();
         let mut n_cur = n_prompt as i32;
         let max_new = self.cfg.max_tokens as usize;
+        let mut n_generated = 0usize;
 
         for _ in 0..max_new {
             let token = sampler.sample(&ctx, batch.n_tokens() - 1);
@@ -115,6 +107,14 @@ impl Llm {
 
             if self.model.is_eog_token(token) {
                 break;
+            }
+            n_generated += 1;
+            if n_generated.is_multiple_of(32) {
+                tracing::debug!(
+                    "LLM cleanup: {} tokens generated ({}ms)",
+                    n_generated,
+                    started.elapsed().as_millis()
+                );
             }
 
             let bytes = self
@@ -160,163 +160,6 @@ fn build_qwen_prompt(system: &str, user: &str) -> String {
     format!(
         "<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n"
     )
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Lazy-loading manager
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Wraps `Llm` with lazy loading + idle unload so the model only sits in VRAM
-/// when needed. Whisper stays loaded eagerly; Qwen loads on first hotkey press
-/// (in parallel with the user's speech) and unloads after configurable idle.
-pub struct LlmManager {
-    cfg: LlmConfig,
-    state: watch::Sender<LlmState>,
-    last_used: std::sync::Mutex<Instant>,
-}
-
-#[derive(Clone)]
-enum LlmState {
-    Empty,
-    Loading,
-    Ready(Arc<Llm>),
-    Failed,
-}
-
-impl LlmManager {
-    pub fn new(cfg: LlmConfig) -> Arc<Self> {
-        let (tx, _) = watch::channel(LlmState::Empty);
-        Arc::new(Self {
-            cfg,
-            state: tx,
-            last_used: std::sync::Mutex::new(Instant::now()),
-        })
-    }
-
-    pub fn enabled(&self) -> bool {
-        self.cfg.enabled
-    }
-
-    /// Trigger a background load if not already loaded/loading. Returns immediately.
-    /// Called on hotkey press so the model is ready by the time recording ends.
-    pub fn prewarm(self: &Arc<Self>) {
-        if !self.cfg.enabled {
-            return;
-        }
-        let triggered = self.state.send_if_modified(|s| {
-            if matches!(s, LlmState::Empty | LlmState::Failed) {
-                *s = LlmState::Loading;
-                true
-            } else {
-                false
-            }
-        });
-        if !triggered {
-            return; // already loaded or loading
-        }
-
-        let this = Arc::clone(self);
-        tokio::task::spawn_blocking(move || {
-            let started = Instant::now();
-            tracing::info!("LLM lazy-load: starting (background)");
-            match Llm::load(&this.cfg) {
-                Ok(llm) => {
-                    tracing::info!(
-                        "LLM ready ({}ms)",
-                        started.elapsed().as_millis()
-                    );
-                    let _ = this.state.send(LlmState::Ready(Arc::new(llm)));
-                }
-                Err(e) => {
-                    tracing::error!("LLM load failed: {}", e);
-                    let _ = this.state.send(LlmState::Failed);
-                }
-            }
-        });
-    }
-
-    /// Run the cleanup pass. Will trigger a load and await if not ready.
-    pub async fn cleanup(self: &Arc<Self>, text: &str) -> Result<String> {
-        if !self.cfg.enabled {
-            return Ok(text.to_string());
-        }
-
-        let llm = self.get().await?;
-        *self.last_used.lock().unwrap() = Instant::now();
-
-        let text = text.to_string();
-        tokio::task::spawn_blocking(move || llm.cleanup(&text)).await?
-    }
-
-    async fn get(self: &Arc<Self>) -> Result<Arc<Llm>> {
-        // Fast path
-        if let LlmState::Ready(llm) = &*self.state.borrow() {
-            return Ok(Arc::clone(llm));
-        }
-
-        // Trigger load if needed
-        self.prewarm();
-
-        // Wait for state transition to Ready or Failed
-        let mut rx = self.state.subscribe();
-        loop {
-            {
-                let s = rx.borrow_and_update();
-                match &*s {
-                    LlmState::Ready(llm) => return Ok(Arc::clone(llm)),
-                    LlmState::Failed => return Err(anyhow!("LLM load failed")),
-                    _ => {}
-                }
-            }
-            rx.changed()
-                .await
-                .map_err(|e| anyhow!("LLM state channel closed: {e}"))?;
-        }
-    }
-
-    /// If the model has been idle longer than `threshold`, drop it from VRAM.
-    /// Called by the watchdog task. A `threshold` of 0 disables idle unload.
-    pub fn unload_if_idle(self: &Arc<Self>, threshold: Duration) {
-        if threshold.is_zero() {
-            return;
-        }
-        let elapsed = self.last_used.lock().unwrap().elapsed();
-        if elapsed < threshold {
-            return;
-        }
-
-        let unloaded = self.state.send_if_modified(|s| {
-            if matches!(s, LlmState::Ready(_)) {
-                *s = LlmState::Empty;
-                true
-            } else {
-                false
-            }
-        });
-        if unloaded {
-            tracing::info!(
-                "LLM unloaded from VRAM ({}s idle)",
-                elapsed.as_secs()
-            );
-        }
-    }
-
-    /// Spawn the watchdog task that polls idle and unloads when appropriate.
-    pub fn spawn_idle_watchdog(self: &Arc<Self>) {
-        let threshold = Duration::from_secs(self.cfg.idle_unload_secs);
-        if threshold.is_zero() {
-            tracing::info!("LLM idle-unload disabled (idle_unload_secs = 0)");
-            return;
-        }
-        let this = Arc::clone(self);
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_secs(30));
-            loop {
-                tick.tick().await;
-                this.unload_if_idle(threshold);
-            }
-        });
-    }
 }
 
 // llama.cpp sources are thread-safe for shared read access.

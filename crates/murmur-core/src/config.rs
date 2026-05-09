@@ -98,9 +98,6 @@ pub struct LlmConfig {
     pub gpu_layers: i32,
     pub context_size: u32,
     pub max_tokens: u32,
-    /// Unload model from VRAM after this many seconds of idle.
-    /// 0 = never unload (keep loaded indefinitely).
-    pub idle_unload_secs: u64,
 }
 
 impl Default for LlmConfig {
@@ -113,11 +110,11 @@ impl Default for LlmConfig {
             });
         Self {
             enabled: true,
-            model_path: base.join("murmur/models/qwen2.5-7b-instruct-q4_k_m.gguf"),
+            // First shard of two — llama.cpp auto-discovers shard 2 in the same dir.
+            model_path: base.join("murmur/models/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf"),
             gpu_layers: -1,
             context_size: 4096,
             max_tokens: 512,
-            idle_unload_secs: 600, // 10 min default — gaming-friendly
         }
     }
 }

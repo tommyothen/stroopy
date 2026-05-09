@@ -7,6 +7,7 @@ mod inject;
 mod ipc;
 mod levels;
 mod llm;
+mod mode;
 mod overlay;
 mod pipeline;
 

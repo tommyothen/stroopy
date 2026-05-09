@@ -11,27 +11,23 @@ use crate::{
     inject::Injector,
     ipc::IpcServer,
     levels::{Analyzer, FFT_SIZE},
-    llm::LlmManager,
+    llm::Llm,
+    mode::Mode,
     overlay,
 };
 
 pub async fn run(cfg: Config) -> Result<()> {
-    // Whisper loads eagerly — small (~1.6 GB) and on the critical path.
+    // Both models load eagerly at startup. Simple, predictable, and avoids
+    // CUDA contention from loading Qwen while Whisper is mid-inference.
     let asr = Asr::load(&cfg.asr)?;
 
-    // Qwen loads lazily — kicked off the moment the user presses the hotkey, so
-    // it's typically ready by the time they finish speaking. Idle-unloads after
-    // `cfg.llm.idle_unload_secs` to free VRAM (gaming-friendly).
-    let llm = LlmManager::new(cfg.llm.clone());
-    if llm.enabled() {
-        llm.spawn_idle_watchdog();
-        tracing::info!(
-            "LLM cleanup enabled (lazy load on first hotkey press, idle unload after {}s)",
-            cfg.llm.idle_unload_secs
-        );
+    let llm: Option<Arc<Llm>> = if cfg.llm.enabled {
+        tracing::info!("Loading LLM (Qwen 2.5 7B Q4_K_M)…");
+        Some(Arc::new(Llm::load(&cfg.llm)?))
     } else {
         tracing::info!("LLM cleanup disabled — raw Whisper output will be injected");
-    }
+        None
+    };
 
     let injector = Injector::new(&cfg.inject);
     let ipc = IpcServer::new();
@@ -74,10 +70,6 @@ pub async fn run(cfg: Config) -> Result<()> {
         ipc.emit(Event::Recording { duration_ms: 0 });
         tracing::info!("Recording started");
         if let Some(c) = &chime { c.start(); }
-
-        // Kick off Qwen loading in the background NOW, while the user speaks.
-        // By the time recording ends + Whisper runs, the LLM is usually ready.
-        llm.prewarm();
 
         // Start audio capture with a live ring buffer for spectrum analysis
         let (stop_tx, stop_rx) = oneshot::channel();
@@ -170,19 +162,29 @@ pub async fn run(cfg: Config) -> Result<()> {
         tracing::info!("Transcribed: {:?}", text);
 
         // LLM cleanup pass (filler removal, punctuation, inline corrections).
-        // The manager handles enabled-or-not internally and gates on a ready model.
-        let final_text = if llm.enabled() {
-            match llm.cleanup(&text).await {
-                Ok(cleaned) if !cleaned.is_empty() => {
+        // Mode is detected per-press from the focused window's WM class so the
+        // prompt matches the target app (terminal vs editor vs general).
+        let final_text = if let Some(llm) = &llm {
+            let mode = Mode::detect();
+            let prompt = mode.system_prompt();
+            tracing::info!("Cleanup mode: {:?}", mode);
+            let llm = Arc::clone(llm);
+            let raw = text.clone();
+            match tokio::task::spawn_blocking(move || llm.cleanup(prompt, &raw)).await {
+                Ok(Ok(cleaned)) if !cleaned.is_empty() => {
                     tracing::info!("Cleaned: {:?}", cleaned);
                     cleaned
                 }
-                Ok(_) => {
+                Ok(Ok(_)) => {
                     tracing::warn!("LLM returned empty, falling back to raw transcript");
                     text.clone()
                 }
-                Err(e) => {
+                Ok(Err(e)) => {
                     tracing::error!("LLM cleanup failed: {} — falling back to raw", e);
+                    text.clone()
+                }
+                Err(e) => {
+                    tracing::error!("LLM cleanup task panicked: {} — falling back to raw", e);
                     text.clone()
                 }
             }

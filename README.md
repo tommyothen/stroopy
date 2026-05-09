@@ -63,9 +63,9 @@ The overlay is a separate process — kill and replace it with your own if you w
 | Role | Model | VRAM held | When |
 |---|---|---|---|
 | Speech recognition | Whisper Large v3 Turbo | ~1.6 GB | always (eager) |
-| Cleanup / rewrite | Qwen 2.5 7B Instruct Q4\_K\_M | ~5.5 GB | lazy — loads on first hotkey press, unloads after `idle_unload_secs` |
+| Cleanup / rewrite | Qwen 2.5 7B Instruct Q4\_K\_M (sharded) | ~4.4 GB | always (eager) |
 
-Both run locally via `whisper.cpp` and `llama.cpp` with CUDA acceleration. Qwen's lazy load runs *while you're speaking*, so by the time Whisper finishes the model is usually ready — no perceived latency on subsequent dictations.
+Both run locally via `whisper.cpp` and `llama.cpp` with CUDA acceleration. Both load at daemon startup, so there's no first-press latency penalty.
 
 ```bash
 ./scripts/fetch-models.sh
@@ -151,11 +151,12 @@ language = ""   # empty = auto-detect
 
 [llm]
 enabled = true
-# defaults to ~/.local/share/murmur/models/qwen2.5-7b-instruct-q4_k_m.gguf
+# defaults to first shard of the multi-shard Qwen GGUF
+# (~/.local/share/murmur/models/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf)
+# llama.cpp auto-discovers shard 2 in the same directory.
 gpu_layers = -1          # -1 = offload all layers
 context_size = 4096
 max_tokens = 512
-idle_unload_secs = 600   # drop model from VRAM after 10 min idle (0 = never)
 
 [overlay]
 theme = "catppuccin-mocha"
@@ -184,8 +185,7 @@ method = "wtype"   # wtype | clipboard
 ### v0.2 — cleanup pass (in progress)
 - [x] Local LLM integration (Qwen 2.5 7B via llama.cpp + CUDA)
 - [x] Filler word removal, punctuation, capitalization
-- [x] **Lazy load** — Qwen loads on first hotkey press (in parallel with your speech) and unloads from VRAM after configurable idle. Gaming-friendly.
-- [ ] App-aware mode detection (code / email / terminal / chat)
+- [x] App-aware mode detection — Hyprland WM-class drives a per-mode system prompt (default / code / terminal)
 - [ ] `murmurctl tui` dashboard
 
 ### v0.3 — sees your screen
