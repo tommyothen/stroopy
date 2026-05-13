@@ -115,4 +115,4 @@ else
 fi
 
 echo ""
-echo "Done. Run 'murmurctl models list' to verify."
+echo "Done. Run 'murmur models list' to verify."

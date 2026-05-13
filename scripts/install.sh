@@ -132,6 +132,7 @@ echo "Installing binaries and helper scripts..."
 install -d "$BIN_DIR" "$SHARE_DIR/scripts" "$SHARE_DIR/themes"
 install -m 755 "$ROOT/target/release/murmurd" "$BIN_DIR/murmurd"
 install -m 755 "$ROOT/target/release/murmur-overlay" "$BIN_DIR/murmur-overlay"
+install -m 755 "$ROOT/target/release/murmur" "$BIN_DIR/murmur"
 install -m 755 "$ROOT/target/release/murmurctl" "$BIN_DIR/murmurctl"
 install -m 755 "$ROOT/scripts/fetch-models.sh" "$SHARE_DIR/scripts/fetch-models.sh"
 if [[ -d "$ROOT/themes" ]]; then
@@ -153,7 +154,7 @@ fi
 if [[ "$SPLIT_MODELS" == "1" ]]; then
     init_args+=(--split-models)
 fi
-"$BIN_DIR/murmurctl" "${init_args[@]}"
+"$BIN_DIR/murmur" "${init_args[@]}"
 
 if [[ "$INSTALL_SERVICE" == "1" ]]; then
     echo ""
@@ -184,15 +185,14 @@ echo "Install complete."
 echo ""
 echo "Next steps:"
 if [[ "$FETCH_MODELS" != "1" ]]; then
-    echo "  Download the model bundle printed by murmurctl init above."
-    echo "  Gemma default: $BIN_DIR/murmurctl models fetch"
-    echo "  Split fallback: $BIN_DIR/murmurctl models fetch --split"
+    echo "  Download the model bundle printed by murmur init above."
+    echo "  Gemma default: $BIN_DIR/murmur models fetch"
+    echo "  Split fallback: $BIN_DIR/murmur models fetch --split"
 fi
-echo "  $BIN_DIR/murmurctl doctor"
+echo "  $BIN_DIR/murmur doctor"
 if [[ "$INSTALL_SERVICE" == "1" ]]; then
     if command -v systemctl >/dev/null 2>&1; then
-        echo "  systemctl --user daemon-reload"
-        echo "  systemctl --user enable --now murmurd"
+        echo "  $BIN_DIR/murmur start"
     else
         echo "  start daemon manually: $BIN_DIR/murmurd"
     fi

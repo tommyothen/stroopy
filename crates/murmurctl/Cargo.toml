@@ -10,6 +10,10 @@ license.workspace = true
 name = "murmurctl"
 path = "src/main.rs"
 
+[[bin]]
+name = "murmur"
+path = "src/bin/murmur.rs"
+
 [dependencies]
 murmur-core = { workspace = true }
 serde = { workspace = true }
@@ -23,3 +27,4 @@ clap = { workspace = true }
 owo-colors = { workspace = true }
 ratatui = { workspace = true }
 crossterm = { workspace = true }
+cpal = "0.17"

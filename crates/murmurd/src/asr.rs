@@ -18,7 +18,7 @@ impl Asr {
 
         if !cfg.model_path.exists() {
             anyhow::bail!(
-                "Whisper model not found at {}.\nRun `MURMUR_FETCH_SPLIT=1 murmurctl models fetch` to download split-profile assets.",
+                "Whisper model not found at {}.\nRun `murmur models fetch --split` to download split-profile assets.",
                 cfg.model_path.display()
             );
         }

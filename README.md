@@ -4,6 +4,7 @@ Local, screen-aware voice typing for Linux. No cloud. No telemetry.
 
 > Status: experimental but usable on Hyprland. The current default path is a
 > local llama.cpp multimodal Gemma pipeline for higher-end NVIDIA desktops.
+> v0.4 focuses on install, diagnostics, and daily-driver controls.
 
 ## What It Is
 
@@ -55,10 +56,10 @@ Host packages you need:
 The installer:
 
 - detects NVIDIA/CUDA and builds the right release binaries
-- installs `murmurd`, `murmur-overlay`, and `murmurctl` to `~/.local/bin`
+- installs `murmur`, `murmurctl`, `murmurd`, and `murmur-overlay` to `~/.local/bin`
 - installs helper scripts under `~/.local/share/murmur`
 - writes `~/.config/systemd/user/murmurd.service`
-- runs `murmurctl init`, which probes your hardware and chooses a profile
+- runs `murmur init`, which probes your hardware and chooses a profile
 
 Common install variants:
 
@@ -72,17 +73,16 @@ Common install variants:
 After install:
 
 ```bash
-murmurctl doctor
-systemctl --user daemon-reload
-systemctl --user enable --now murmurd
+murmur doctor
+murmur start
 ```
 
 If `~/.local/bin` is not in your shell PATH, either add it or run the installed
-binary directly as `~/.local/bin/murmurctl`.
+binary directly as `~/.local/bin/murmur`.
 
 ## First-Run Guide
 
-`murmurctl init` is the guided setup entrypoint. It checks CPU threads, system
+`murmur init` is the guided setup entrypoint. It checks CPU threads, system
 memory, NVIDIA GPU/VRAM, and whether you are inside Hyprland. Then it writes
 `~/.config/murmur/config.toml` plus bundled profiles under
 `~/.config/murmur/profiles`.
@@ -96,11 +96,30 @@ Profile recommendations:
 Useful commands:
 
 ```bash
-murmurctl init --force
-murmurctl init --profile chromebook --force
-murmurctl init --fetch-models
-murmurctl doctor
+murmur init --force
+murmur init --profile chromebook --force
+murmur init --fetch-models
+murmur doctor
 ```
+
+## Daily Driver Commands
+
+```bash
+murmur status
+murmur start
+murmur restart
+murmur stop-daemon
+murmur logs
+murmur doctor
+murmur debug-bundle
+```
+
+`murmur stop` still means "stop the current recording". Use `murmur stop-daemon`
+when you want to stop the background service.
+
+`murmur debug-bundle` writes a local diagnostics directory under
+`~/.local/share/murmur/debug`. It omits journald logs by default because logs may
+contain dictated text. Add `--include-logs` only when you need that detail.
 
 ## Model Fetching
 
@@ -109,8 +128,8 @@ Model fetching uses `curl`, not Ollama and not the Hugging Face CLI.
 From an installed build:
 
 ```bash
-murmurctl models fetch
-murmurctl models fetch --split
+murmur models fetch
+murmur models fetch --split
 ```
 
 From the source tree:
@@ -154,7 +173,22 @@ Temporary override:
 MURMUR_PROFILE=chromebook cargo run -p murmurd
 ```
 
+Profile commands:
+
+```bash
+murmur profiles list
+murmur profiles current
+murmur profiles use desktop-gemma4
+```
+
 ## Config
+
+Config helpers:
+
+```bash
+murmur config path
+murmur config edit
+```
 
 Starter config:
 
@@ -223,6 +257,14 @@ the transcription prompt so Gemma has more context than just the current screen.
 This is intentionally simple for now: a local weighted vocabulary, not an
 embedding database. It is private local state and is not committed by the repo.
 
+Vocabulary controls:
+
+```bash
+murmur vocab list
+murmur vocab forget SomeTerm
+murmur vocab clear --yes
+```
+
 ## Hyprland Setup
 
 Example hold-to-record binding:
@@ -263,10 +305,10 @@ Custom themes can be passed as direct TOML paths or placed under:
 
 ```json
 "custom/murmur": {
-    "exec": "murmurctl status --json",
+    "exec": "murmur status --json",
     "interval": 1,
     "return-type": "json",
-    "on-click": "murmurctl stop"
+    "on-click": "murmur stop"
 }
 ```
 
@@ -285,7 +327,7 @@ Workspace crates:
 murmur-core     shared config, IPC types, themes
 murmurd         daemon: hotkey, audio, models, screen capture, injection
 murmur-overlay  Wayland layer-shell overlay
-murmurctl       CLI for status, config, model helpers
+murmurctl       CLI package; installs both murmur and murmurctl aliases
 ```
 
 Runtime modules in `murmurd`:
@@ -300,9 +342,8 @@ Runtime modules in `murmurd`:
 
 Current focus:
 
-- Make Gemma MTMD reliable for real daily dictation.
+- Make v0.4 reliable as a daily Linux alpha.
 - Improve prompt tuning for prose/code/terminal transitions.
-- Add vocabulary management commands.
 - Improve screen context beyond screenshot-only on Wayland.
 
 Later:
