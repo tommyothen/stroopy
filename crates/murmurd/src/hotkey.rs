@@ -1,5 +1,6 @@
 use anyhow::Result;
 use hyprland::event_listener::EventListener;
+use std::process::Command;
 use std::sync::Mutex;
 use tokio::sync::mpsc;
 
@@ -17,7 +18,9 @@ const RECORD_SUBMAP: &str = "murmur_record";
 /// Hyprland fires multiple submap-changed events for a single user action
 /// (e.g. murmur_record → reset → ""), so we track the previous state and only
 /// emit on actual transitions IN/OUT of murmur_record.
-pub fn spawn_listener() -> Result<mpsc::Receiver<HotkeyEvent>> {
+pub fn spawn_listener(bind: &str) -> Result<mpsc::Receiver<HotkeyEvent>> {
+    install_hyprland_bind(bind);
+
     let (tx, rx) = mpsc::channel(16);
 
     std::thread::spawn(move || {
@@ -49,4 +52,30 @@ pub fn spawn_listener() -> Result<mpsc::Receiver<HotkeyEvent>> {
     });
 
     Ok(rx)
+}
+
+pub fn install_hyprland_bind(bind: &str) {
+    let bind = bind.trim();
+    if bind.is_empty() {
+        return;
+    }
+
+    let press = format!("{bind}, submap, {RECORD_SUBMAP}");
+    let release = format!("{bind}, submap, reset");
+
+    for (keyword, value) in [("bind", press), ("bindr", release)] {
+        match Command::new("hyprctl")
+            .args(["keyword", keyword, &value])
+            .status()
+        {
+            Ok(status) if status.success() => {}
+            Ok(status) => tracing::warn!(
+                "hyprctl keyword {} {:?} failed with {}",
+                keyword,
+                value,
+                status
+            ),
+            Err(e) => tracing::warn!("failed to install Hyprland hotkey via hyprctl: {}", e),
+        }
+    }
 }

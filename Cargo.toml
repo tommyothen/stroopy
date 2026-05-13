@@ -35,3 +35,17 @@ owo-colors = "4"
 # TUI
 ratatui = "0.29"
 crossterm = "0.28"
+
+# Build the OCR stack (ocrs + rten*) in release-grade optimisation even in
+# dev builds — its docs warn debug builds are unusably slow. Everything else
+# stays at the dev profile defaults.
+[profile.dev.package.ocrs]
+opt-level = 3
+[profile.dev.package.rten]
+opt-level = 3
+[profile.dev.package.rten-imageproc]
+opt-level = 3
+[profile.dev.package.rten-tensor]
+opt-level = 3
+[profile.dev.package.rten-gemm]
+opt-level = 3

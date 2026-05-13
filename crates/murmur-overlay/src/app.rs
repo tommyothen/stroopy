@@ -1,5 +1,4 @@
-//! The iced_layershell application — a bottom-anchored bubble that
-//! shows live spectrum bars while murmurd is recording.
+//! The iced_layershell application — a bottom-anchored recording indicator.
 
 use iced::widget::{container, Canvas};
 use iced::{Color, Element, Length, Task, Theme as IcedTheme};
@@ -7,13 +6,13 @@ use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
 use iced_layershell::settings::{LayerShellSettings, Settings, StartMode};
 use iced_layershell::to_layer_message;
 
-use murmur_core::config::Config;
+use murmur_core::config::{Config, OverlayAnchor};
 use murmur_core::ipc::Event as IpcEvent;
 use murmur_core::theme::Theme;
 
 use crate::spectrum::SpectrumProgram;
 
-const HEIGHT: u32 = 80;
+const HEIGHT: u32 = 88;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OverlayState {
@@ -35,7 +34,7 @@ pub struct App {
 
 impl App {
     fn new(config: Config) -> Self {
-        let theme = murmur_core::theme::by_name(&config.overlay.theme);
+        let theme = murmur_core::theme::load(&config.overlay.theme);
         let n = theme.overlay.bar_count as usize;
         Self {
             state: OverlayState::Hidden,
@@ -66,41 +65,43 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
         Message::Ipc(event) => {
             tracing::info!("ipc event: {:?}", event);
             match event {
-            IpcEvent::Idle => {
-                app.state = OverlayState::Hidden;
-                app.bands.iter_mut().for_each(|b| *b = 0.0);
-                app.target_bands.iter_mut().for_each(|b| *b = 0.0);
-            }
-            IpcEvent::Recording { .. } => {
-                app.state = OverlayState::Recording;
-                tracing::info!("→ state = Recording");
-            }
-            IpcEvent::AudioLevels { bands } => {
-                if app.state == OverlayState::Recording {
-                    let target = app.theme.overlay.bar_count as usize;
-                    app.target_bands = resample_bands(&bands, target);
+                IpcEvent::Idle => {
+                    app.state = OverlayState::Hidden;
+                    app.bands.iter_mut().for_each(|b| *b = 0.0);
+                    app.target_bands.iter_mut().for_each(|b| *b = 0.0);
                 }
-            }
-            IpcEvent::Processing => {
-                app.state = OverlayState::Processing;
-            }
-            IpcEvent::Done { .. } => {
-                // Brief flash before going hidden — handled by Idle that follows
-            }
-            IpcEvent::Error { message } => {
-                tracing::warn!("daemon error: {}", message);
-                app.state = OverlayState::Hidden;
-            }
-            IpcEvent::ConfigReloaded => {
-                // Reload our local copy too
-                if let Ok(raw) = std::fs::read_to_string(crate::config_path()) {
-                    if let Ok(cfg) = toml::from_str::<Config>(&raw) {
-                        app.theme = murmur_core::theme::by_name(&cfg.overlay.theme);
-                        app.bands.resize(app.theme.overlay.bar_count as usize, 0.0);
-                        app.config = cfg;
+                IpcEvent::Recording { .. } => {
+                    app.state = OverlayState::Recording;
+                    tracing::info!("→ state = Recording");
+                }
+                IpcEvent::AudioLevels { bands } => {
+                    if app.state == OverlayState::Recording {
+                        let target = app.theme.overlay.bar_count as usize;
+                        app.target_bands = resample_bands(&bands, target);
                     }
                 }
-            }
+                IpcEvent::Processing => {
+                    app.state = OverlayState::Processing;
+                }
+                IpcEvent::Done { .. } => {
+                    // Brief flash before going hidden — handled by Idle that follows
+                }
+                IpcEvent::Error { message } => {
+                    tracing::warn!("daemon error: {}", message);
+                    app.state = OverlayState::Hidden;
+                }
+                IpcEvent::ConfigReloaded => {
+                    // Reload our local copy too
+                    if let Ok(raw) = std::fs::read_to_string(crate::config_path()) {
+                        if let Ok(cfg) = toml::from_str::<Config>(&raw) {
+                            app.theme = murmur_core::theme::load(&cfg.overlay.theme);
+                            app.bands.resize(app.theme.overlay.bar_count as usize, 0.0);
+                            app.target_bands
+                                .resize(app.theme.overlay.bar_count as usize, 0.0);
+                            app.config = cfg;
+                        }
+                    }
+                }
             }
         }
         Message::AnimTick => {
@@ -127,8 +128,10 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
         Message::ConfigReloaded => {
             if let Ok(raw) = std::fs::read_to_string(crate::config_path()) {
                 if let Ok(cfg) = toml::from_str::<Config>(&raw) {
-                    app.theme = murmur_core::theme::by_name(&cfg.overlay.theme);
+                    app.theme = murmur_core::theme::load(&cfg.overlay.theme);
                     app.bands.resize(app.theme.overlay.bar_count as usize, 0.0);
+                    app.target_bands
+                        .resize(app.theme.overlay.bar_count as usize, 0.0);
                     app.config = cfg;
                 }
             }
@@ -147,6 +150,9 @@ fn view(app: &App) -> Element<'_, Message> {
         bands: app.bands.clone(),
         anim_phase: app.anim_phase,
         theme: app.theme.clone(),
+        style: app.config.overlay.style,
+        anchor: app.config.overlay.anchor,
+        opacity: app.config.overlay.opacity,
     })
     .width(Length::Fill)
     .height(Length::Fill)
@@ -184,18 +190,15 @@ fn ipc_subscription() -> impl futures::Stream<Item = Message> {
 
         let socket = ipc_socket_path();
         loop {
-            match UnixStream::connect(&socket).await {
-                Ok(stream) => {
-                    tracing::info!("Connected to murmurd at {}", socket.display());
-                    let mut lines = BufReader::new(stream).lines();
-                    while let Ok(Some(line)) = lines.next_line().await {
-                        if let Ok(event) = serde_json::from_str::<IpcEvent>(&line) {
-                            let _ = sender.send(Message::Ipc(event)).await;
-                        }
+            if let Ok(stream) = UnixStream::connect(&socket).await {
+                tracing::info!("Connected to murmurd at {}", socket.display());
+                let mut lines = BufReader::new(stream).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if let Ok(event) = serde_json::from_str::<IpcEvent>(&line) {
+                        let _ = sender.send(Message::Ipc(event)).await;
                     }
-                    let _ = sender.send(Message::IpcDisconnected).await;
                 }
-                Err(_) => {}
+                let _ = sender.send(Message::IpcDisconnected).await;
             }
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
@@ -203,10 +206,9 @@ fn ipc_subscription() -> impl futures::Stream<Item = Message> {
 }
 
 fn ipc_socket_path() -> std::path::PathBuf {
-    let runtime = std::env::var("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from("/tmp"));
-    runtime.join("murmur.sock")
+    murmur_core::config::load_or_default()
+        .map(|cfg| cfg.ipc.socket_path)
+        .unwrap_or_else(|_| murmur_core::config::IpcConfig::default().socket_path)
 }
 
 /// Linearly resample a band vector to a target length.
@@ -229,7 +231,14 @@ fn resample_bands(src: &[f32], target: usize) -> Vec<f32> {
 }
 
 pub fn run(config: Config) -> iced_layershell::Result {
-    let bottom_margin = config.overlay.margin.bottom.max(0);
+    let margin = config.overlay.margin;
+    let vertical_anchor = match config.overlay.anchor {
+        OverlayAnchor::TopLeft | OverlayAnchor::TopCenter | OverlayAnchor::TopRight => Anchor::Top,
+        OverlayAnchor::BottomLeft | OverlayAnchor::BottomCenter | OverlayAnchor::BottomRight => {
+            Anchor::Bottom
+        }
+        OverlayAnchor::Center => Anchor::empty(),
+    };
 
     // Anchor to Bottom + Left + Right, full-width strip with the bubble
     // drawn centered inside. This is the most compatible anchoring across
@@ -245,14 +254,20 @@ pub fn run(config: Config) -> iced_layershell::Result {
     .settings(Settings {
         layer_settings: LayerShellSettings {
             size: Some((0, HEIGHT)),
-            anchor: Anchor::Bottom | Anchor::Left | Anchor::Right,
-            margin: (0, 0, bottom_margin, 0),
+            anchor: vertical_anchor | Anchor::Left | Anchor::Right,
+            margin: (
+                margin.top.max(0),
+                margin.right.max(0),
+                margin.bottom.max(0),
+                margin.left.max(0),
+            ),
             keyboard_interactivity: KeyboardInteractivity::None,
             layer: Layer::Overlay,
             exclusive_zone: -1,
             start_mode: StartMode::Active,
             ..Default::default()
         },
+        antialiasing: true,
         ..Default::default()
     })
     .run()

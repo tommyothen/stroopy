@@ -14,13 +14,21 @@ pub enum Command {
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
     Idle,
-    Recording { duration_ms: u64 },
+    Recording {
+        duration_ms: u64,
+    },
     /// Live audio levels for the spectrum overlay. 0..1 normalized,
     /// log-spaced bands. Streamed at ~30Hz during recording.
-    AudioLevels { bands: Vec<f32> },
+    AudioLevels {
+        bands: Vec<f32>,
+    },
     Processing,
-    Done { text: String },
-    Error { message: String },
+    Done {
+        text: String,
+    },
+    Error {
+        message: String,
+    },
     ConfigReloaded,
 }
 
@@ -34,6 +42,27 @@ pub struct StatusJson {
 }
 
 impl StatusJson {
+    pub fn from_event(event: &Event) -> Self {
+        match event {
+            Event::Idle | Event::ConfigReloaded => Self::idle(),
+            Event::Recording { duration_ms } => Self::recording(*duration_ms),
+            Event::AudioLevels { .. } => Self::recording(0),
+            Event::Processing => Self::processing(),
+            Event::Done { text } => Self {
+                state: "done".into(),
+                text: Some("󰍬".into()),
+                tooltip: Some(text.clone()),
+                class: Some("done".into()),
+            },
+            Event::Error { message } => Self {
+                state: "error".into(),
+                text: Some("".into()),
+                tooltip: Some(format!("Murmur — {}", message)),
+                class: Some("error".into()),
+            },
+        }
+    }
+
     pub fn idle() -> Self {
         Self {
             state: "idle".into(),
@@ -59,5 +88,39 @@ impl StatusJson {
             tooltip: Some("Murmur — processing".into()),
             class: Some("processing".into()),
         }
+    }
+
+    pub fn offline() -> Self {
+        Self {
+            state: "offline".into(),
+            text: Some("".into()),
+            tooltip: Some("Murmur — not running".into()),
+            class: Some("offline".into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_json_reflects_event_state() {
+        assert_eq!(StatusJson::from_event(&Event::Idle).state, "idle");
+        assert_eq!(
+            StatusJson::from_event(&Event::Recording { duration_ms: 1500 }).state,
+            "recording"
+        );
+        assert_eq!(
+            StatusJson::from_event(&Event::Processing).state,
+            "processing"
+        );
+        assert_eq!(
+            StatusJson::from_event(&Event::Error {
+                message: "boom".into()
+            })
+            .state,
+            "error"
+        );
     }
 }

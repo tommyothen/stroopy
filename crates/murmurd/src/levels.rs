@@ -1,7 +1,7 @@
 //! FFT-based spectrum analyzer for the overlay's cava-style bars.
 
 use crate::audio::LiveBuffer;
-use rustfft::{FftPlanner, num_complex::Complex};
+use rustfft::{num_complex::Complex, FftPlanner};
 
 const SAMPLE_RATE: f32 = 16000.0;
 pub const FFT_SIZE: usize = 1024;
@@ -11,8 +11,8 @@ pub const FFT_SIZE: usize = 1024;
 pub struct Analyzer {
     fft: std::sync::Arc<dyn rustfft::Fft<f32>>,
     window: Vec<f32>,
-    bands: Vec<f32>,           // current displayed values (with decay)
-    band_edges: Vec<usize>,    // FFT bin edges per band
+    bands: Vec<f32>,        // current displayed values (with decay)
+    band_edges: Vec<usize>, // FFT bin edges per band
     scratch: Vec<Complex<f32>>,
 }
 
@@ -72,7 +72,10 @@ impl Analyzer {
             return self.bands.clone();
         }
         for (i, sample) in buf.iter().skip(n - FFT_SIZE).take(FFT_SIZE).enumerate() {
-            self.scratch[i] = Complex { re: sample * self.window[i], im: 0.0 };
+            self.scratch[i] = Complex {
+                re: sample * self.window[i],
+                im: 0.0,
+            };
         }
         drop(buf);
 

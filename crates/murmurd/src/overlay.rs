@@ -1,7 +1,7 @@
 //! Auto-spawning of the murmur-overlay child process.
 
 use anyhow::{anyhow, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 pub fn spawn() -> Result<()> {
@@ -43,6 +43,35 @@ fn locate_binary() -> Result<PathBuf> {
             if sibling.exists() {
                 return Ok(sibling);
             }
+
+            if is_cargo_profile_dir(dir) {
+                if let Some(target_dir) = dir.parent() {
+                    for profile in ["release", "debug"] {
+                        let candidate = target_dir.join(profile).join("murmur-overlay");
+                        if candidate.exists() {
+                            tracing::warn!(
+                                "Overlay binary missing next to {}; using {}",
+                                this.display(),
+                                candidate.display()
+                            );
+                            return Ok(candidate);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    if let Some(workspace) = manifest_dir.parent().and_then(Path::parent) {
+        for profile in ["release", "debug"] {
+            let candidate = workspace
+                .join("target")
+                .join(profile)
+                .join("murmur-overlay");
+            if candidate.exists() {
+                return Ok(candidate);
+            }
         }
     }
 
@@ -60,6 +89,12 @@ fn locate_binary() -> Result<PathBuf> {
     }
 
     Err(anyhow!(
-        "Could not locate murmur-overlay binary (set MURMUR_OVERLAY_BIN, or place it next to murmurd)"
+        "Could not locate murmur-overlay binary. Build it with `cargo build --release -p murmur-overlay`, set MURMUR_OVERLAY_BIN, or place it next to murmurd."
     ))
+}
+
+fn is_cargo_profile_dir(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| matches!(name, "debug" | "release"))
 }

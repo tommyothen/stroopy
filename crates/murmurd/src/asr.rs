@@ -10,27 +10,39 @@ pub struct Asr {
 impl Asr {
     pub fn load(cfg: &AsrConfig) -> Result<Self> {
         let model_path = cfg.model_path.to_str().ok_or_else(|| {
-            anyhow::anyhow!("Model path is not valid UTF-8: {}", cfg.model_path.display())
+            anyhow::anyhow!(
+                "Model path is not valid UTF-8: {}",
+                cfg.model_path.display()
+            )
         })?;
 
         if !cfg.model_path.exists() {
             anyhow::bail!(
-                "Whisper model not found at {}.\nRun `murmurctl models fetch` to download it.",
+                "Whisper model not found at {}.\nRun `MURMUR_FETCH_SPLIT=1 murmurctl models fetch` to download split-profile assets.",
                 cfg.model_path.display()
             );
         }
 
         tracing::info!("Loading Whisper model from {}", model_path);
         let mut params = WhisperContextParameters::default();
-        params.use_gpu(cfg.cuda);
+        let cuda_enabled = crate::gpu::cuda_enabled("ASR", cfg.cuda);
+        params.use_gpu(cuda_enabled);
+        if cuda_enabled {
+            tracing::info!("Whisper CUDA acceleration enabled");
+        } else {
+            tracing::warn!("Whisper will run on CPU");
+        }
 
         let ctx = WhisperContext::new_with_params(model_path, params)?;
         tracing::info!("Whisper model loaded");
 
-        Ok(Self { ctx, cfg: cfg.clone() })
+        Ok(Self {
+            ctx,
+            cfg: cfg.clone(),
+        })
     }
 
-    pub fn transcribe(&self, samples: &[f32]) -> Result<String> {
+    pub fn transcribe(&self, samples: &[f32], initial_prompt: Option<&str>) -> Result<String> {
         let mut state = self.ctx.create_state()?;
 
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
@@ -48,6 +60,12 @@ impl Asr {
 
         if !self.cfg.language.is_empty() {
             params.set_language(Some(&self.cfg.language));
+        }
+        if let Some(prompt) = initial_prompt
+            .filter(|prompt| !prompt.trim().is_empty())
+            .map(sanitize_initial_prompt)
+        {
+            params.set_initial_prompt(&prompt);
         }
 
         // whisper.cpp requires at least 1 second of audio; pad with silence if needed
@@ -74,4 +92,8 @@ impl Asr {
 
         Ok(text.trim().to_string())
     }
+}
+
+fn sanitize_initial_prompt(prompt: &str) -> String {
+    prompt.chars().filter(|ch| *ch != '\0').take(512).collect()
 }

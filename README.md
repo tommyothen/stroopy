@@ -16,8 +16,9 @@ It's built to fit into a riced desktop. The recording overlay is a native `wlr-l
 
 ## Goals
 
-- **100% local** — Whisper for ASR, a local LLM for cleanup. Works offline.
-- **Context-aware** — reads what's on your screen (accessibility tree + OCR fallback) and uses it to ground the output. Knows you're in a code editor vs. an email vs. a terminal.
+- **100% local** — llama.cpp models for transcription, multimodal context, and cleanup. Works offline.
+- **Gemma-first on desktop** — the default profile uses Gemma 4 E4B MTMD so one model can hear audio, use a screenshot from the focused window, and write the final text.
+- **Context-aware** — captures the focused window and uses it to ground the output. Split fallback profiles can still use OCR on weaker machines.
 - **Riceable** — layer-shell overlay, 5 built-in themes, hot-reload config, Waybar/eww integration.
 - **Smart over time** — a local knowledge bank learns your vocabulary, jargon, and style. Corrections feed back in.
 - **Keyboard-first** — `murmurctl` covers everything. The Tauri GUI is optional.
@@ -33,10 +34,10 @@ Under the hood:
 ```
 hotkey pressed
   → audio capture starts (cpal, 16kHz mono)
-  → screen context captured in parallel (AT-SPI / OCR)
+  → focused-window screenshot captured in parallel
 hotkey released
-  → whisper.cpp transcribes (CUDA)
-  → local LLM cleans up (filler words, punctuation, context-aware tone)
+  → llama.cpp MTMD Gemma 4 transcribes from audio + screen context
+  → optional cleanup/split pipeline applies profile-specific cleanup
   → text injected at cursor via wtype
 ```
 
@@ -62,10 +63,12 @@ The overlay is a separate process — kill and replace it with your own if you w
 
 | Role | Model | VRAM held | When |
 |---|---|---|---|
-| Speech recognition | Whisper Large v3 Turbo | ~1.6 GB | always (eager) |
-| Cleanup / rewrite | Qwen 2.5 7B Instruct Q4\_K\_M (sharded) | ~4.4 GB | always (eager) |
+| Multimodal transcription | Gemma 4 E4B Instruct GGUF + mmproj | quant-dependent | default desktop profile |
+| Split fallback ASR | Whisper Large v3 Turbo | ~1.6 GB | opt-in fallback |
+| Split fallback cleanup | Qwen 2.5 7B Instruct Q4\_K\_M (sharded) | ~4.4 GB | opt-in fallback |
+| Low-end fallback | Whisper Base English + Qwen 2.5 0.5B Q4\_K\_M | small | Chromebook profile |
 
-Both run locally via `whisper.cpp` and `llama.cpp` with CUDA acceleration. Both load at daemon startup, so there's no first-press latency penalty.
+The default desktop path runs locally through `llama.cpp` with CUDA acceleration and does not require Ollama or the Hugging Face CLI. The fetch script uses `curl` to download a llama.cpp-ready Gemma GGUF and matching `mmproj`; set `MURMUR_FETCH_SPLIT=1` only if you also want the older Whisper/Qwen/OCR fallback assets.
 
 ```bash
 ./scripts/fetch-models.sh
@@ -90,7 +93,7 @@ Set in `~/.config/murmur/config.toml`:
 ```toml
 [overlay]
 theme = "tokyo-night"
-style = "pulse"   # pulse | waveform | spectrum | bar | none
+style = "pulse"   # pulse/compact spectrum | waveform | spectrum | bar | none
 anchor = "bottom_center"
 opacity = 0.92
 ```
@@ -134,9 +137,21 @@ Add CSS classes `#custom-murmur.idle`, `.recording`, `.processing`, `.offline` t
 
 ## Config
 
-Full config lives at `$XDG_CONFIG_HOME/murmur/config.toml` (defaults to `~/.config/murmur/config.toml`). All fields are optional — the defaults work out of the box.
+Full config lives at `$XDG_CONFIG_HOME/murmur/config.toml` (defaults to `~/.config/murmur/config.toml`). Murmur loads that file first, then overlays an optional profile from `~/.config/murmur/profiles/<name>.toml`. Generate a starter config and profiles with:
+
+```bash
+murmurctl config init
+```
+
+Use `MURMUR_PROFILE=chromebook murmurd` to temporarily override the active profile.
 
 ```toml
+[pipeline]
+profile = "desktop-gemma4"
+transcription = "llama_mtmd"        # whisper_cpp | llama_mtmd
+cleanup = "none"                    # llama_cpp | fast_local | none
+screen_context = "screenshot"       # none | ocr | screenshot | ocr_and_screenshot
+
 [hotkey]
 bind = "SUPER, Space"
 
@@ -145,18 +160,32 @@ sample_rate = 16000
 max_duration_secs = 120
 
 [asr]
-# defaults to ~/.local/share/murmur/models/ggml-large-v3-turbo.bin
+# Used by whisper_cpp / split profiles only.
 cuda = true
 language = ""   # empty = auto-detect
 
 [llm]
 enabled = true
-# defaults to first shard of the multi-shard Qwen GGUF
-# (~/.local/share/murmur/models/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf)
-# llama.cpp auto-discovers shard 2 in the same directory.
+# For Gemma 4 MTMD, point these at a llama.cpp-ready GGUF and matching mmproj.
+model_path = "~/.local/share/murmur/models/gemma-4-E4B-it.Q4_K_M.gguf"
+mmproj_path = "~/.local/share/murmur/models/gemma-4-E4B-it.mmproj-Q8_0.gguf"
 gpu_layers = -1          # -1 = offload all layers
-context_size = 4096
-max_tokens = 512
+allow_cpu = false
+context_size = 8192
+max_tokens = 192
+chat_template = ""       # empty = use GGUF-baked template
+cleanup_timeout_ms = 2500
+transcription_timeout_ms = 7000
+mtmd_threads = 4
+
+[screen]
+enabled = true
+focused_window_only = true
+max_chars = 1600
+capture_timeout_ms = 900
+ocr_timeout_ms = 5000
+completion_wait_ms = 250
+screenshot_max_width = 1280
 
 [overlay]
 theme = "catppuccin-mocha"
@@ -168,6 +197,14 @@ sounds = true
 method = "wtype"   # wtype | clipboard
 ```
 
+Bundled profiles:
+
+- `desktop-gemma4`: one llama.cpp MTMD Gemma 4 model for audio + focused-window screenshot context.
+- `local-split`: Whisper + llama.cpp Qwen + OCR, all in-process.
+- `chromebook`: CPU Whisper Base English + Qwen 2.5 0.5B cleanup + OCR-only context.
+
+The official Google Gemma 4 Hugging Face collection provides the source weights. llama.cpp needs GGUF, so Murmur's fetch script currently points at a llama.cpp-ready Gemma 4 E4B GGUF repo by default. You can override `MURMUR_GEMMA4_REPO`, `MURMUR_GEMMA4_MODEL`, and `MURMUR_GEMMA4_MMPROJ` if you want another quantization or your own conversion.
+
 ---
 
 ## Roadmap
@@ -177,21 +214,23 @@ method = "wtype"   # wtype | clipboard
 - [x] Audio capture via cpal
 - [x] Whisper transcription (CUDA)
 - [x] Text injection via wtype
-- [x] `wlr-layer-shell` overlay with cava-style spectrum bars + mic icon
+- [x] `wlr-layer-shell` overlay with rounded spectrum styles and mic icon
 - [x] Custom themes (Tommy / Catppuccin / Tokyo Night / Gruvbox / Nord / Rosé Pine)
 - [x] Start/stop sound chimes
 - [x] `murmurctl status --json` (Waybar)
 
 ### v0.2 — cleanup pass (in progress)
-- [x] Local LLM integration (Qwen 2.5 7B via llama.cpp + CUDA)
+- [x] Local LLM integration via llama.cpp + CUDA
 - [x] Filler word removal, punctuation, capitalization
 - [x] App-aware mode detection — Hyprland WM-class drives a per-mode system prompt (default / code / terminal)
+- [x] Modular engine selection for Whisper/Qwen split and Gemma MTMD profiles
 - [ ] `murmurctl tui` dashboard
 
 ### v0.3 — sees your screen
 - [ ] AT-SPI accessibility tree capture
-- [ ] OCR fallback (Tesseract)
-- [ ] Context-grounded LLM prompt
+- [x] Focused-window screenshot capture for MTMD profiles
+- [x] OCR fallback with ocrs for split profiles
+- [ ] Context-grounded multimodal prompt tuning
 - [ ] Voice commands ("new line", "scratch that", "rewrite formally")
 
 ### v0.4 — knows your stuff
@@ -212,11 +251,15 @@ method = "wtype"   # wtype | clipboard
 ## Building
 
 ```bash
-# Dependencies: Rust 1.75+, CUDA toolkit, wtype, wl-clipboard
+# Dependencies: Rust 1.75+, wtype, wl-clipboard
 cargo build --release
+
+# With CUDA acceleration
+cargo build --release -p murmurd --features cuda
+cargo build --release -p murmur-overlay -p murmurctl
 ```
 
-CUDA is enabled automatically if `WHISPER_CUDA=1` and `LLAMA_CUDA=1` are set in the build environment.
+`scripts/build-env.sh` prepares a CUDA-compatible compiler environment; CUDA itself is enabled through the `murmurd/cuda` Cargo feature. If `nvidia-smi -L` fails in the same shell that starts `murmurd`, Murmur will use CPU fallback and log that CUDA is not visible.
 
 ---
 

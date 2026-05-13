@@ -1,39 +1,73 @@
 #!/usr/bin/env bash
-# Downloads the default Murmur model weights into $XDG_DATA_HOME/murmur/models/
+# Downloads Murmur model weights into $XDG_DATA_HOME/murmur/models/.
 set -euo pipefail
 
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/murmur/models"
 mkdir -p "$DATA_DIR"
 
-WHISPER_MODEL="ggml-large-v3-turbo.bin"
-WHISPER_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$WHISPER_MODEL"
+download() {
+    local label="$1"
+    local file="$2"
+    local url="$3"
 
-# Qwen 2.5 7B Q4_K_M is shipped as two shards on HF. llama.cpp auto-discovers
-# shard 2 when handed shard 1, so we point Murmur at the first file.
-QWEN_BASE="https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main"
-QWEN_SHARD_1="qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf"
-QWEN_SHARD_2="qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf"
+    if [[ -f "$DATA_DIR/$file" ]]; then
+        echo "  ✓ $file (already exists)"
+        return
+    fi
+
+    echo "→ $label..."
+    curl -L --fail --progress-bar -o "$DATA_DIR/$file" "$url"
+    echo "  ✓ $file"
+}
 
 echo "Downloading models to $DATA_DIR"
 echo ""
 
-if [[ ! -f "$DATA_DIR/$WHISPER_MODEL" ]]; then
-    echo "→ Whisper Large v3 Turbo (~800MB)..."
-    curl -L --progress-bar -o "$DATA_DIR/$WHISPER_MODEL" "$WHISPER_URL"
-    echo "  ✓ $WHISPER_MODEL"
-else
-    echo "  ✓ $WHISPER_MODEL (already exists)"
-fi
+# Default path: one llama.cpp MTMD Gemma 4 model handles audio + window screenshot.
+# The official Google collection hosts source weights; Murmur needs a GGUF plus
+# matching mmproj for llama.cpp. Override these names to point at another GGUF repo.
+GEMMA_REPO="${MURMUR_GEMMA4_REPO:-mradermacher/gemma-4-E4B-it-GGUF}"
+GEMMA_BASE="https://huggingface.co/$GEMMA_REPO/resolve/main"
+GEMMA_MODEL="${MURMUR_GEMMA4_MODEL:-gemma-4-E4B-it.Q4_K_M.gguf}"
+GEMMA_MMPROJ="${MURMUR_GEMMA4_MMPROJ:-gemma-4-E4B-it.mmproj-Q8_0.gguf}"
 
-for SHARD in "$QWEN_SHARD_1" "$QWEN_SHARD_2"; do
-    if [[ ! -f "$DATA_DIR/$SHARD" ]]; then
-        echo "→ Qwen 2.5 7B Instruct Q4_K_M ($SHARD)..."
-        curl -L --progress-bar -o "$DATA_DIR/$SHARD" "$QWEN_BASE/$SHARD"
-        echo "  ✓ $SHARD"
-    else
-        echo "  ✓ $SHARD (already exists)"
-    fi
-done
+download "Gemma 4 E4B GGUF ($GEMMA_REPO)" "$GEMMA_MODEL" "$GEMMA_BASE/$GEMMA_MODEL"
+download "Gemma 4 E4B mmproj ($GEMMA_REPO)" "$GEMMA_MMPROJ" "$GEMMA_BASE/$GEMMA_MMPROJ"
+
+if [[ "${MURMUR_FETCH_SPLIT:-0}" == "1" ]]; then
+    echo ""
+    echo "Fetching split-pipeline fallback models..."
+
+    WHISPER_MODEL="ggml-large-v3-turbo.bin"
+    WHISPER_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$WHISPER_MODEL"
+    download "Whisper Large v3 Turbo" "$WHISPER_MODEL" "$WHISPER_URL"
+
+    WHISPER_BASE_MODEL="ggml-base.en.bin"
+    WHISPER_BASE_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$WHISPER_BASE_MODEL"
+    download "Whisper Base English" "$WHISPER_BASE_MODEL" "$WHISPER_BASE_URL"
+
+    # Qwen 2.5 7B Q4_K_M is shipped as two shards on HF. llama.cpp auto-discovers
+    # shard 2 when handed shard 1, so the split profile points at the first file.
+    QWEN_BASE="https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main"
+    QWEN_SHARD_1="qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf"
+    QWEN_SHARD_2="qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf"
+    download "Qwen 2.5 7B Instruct Q4_K_M shard 1" "$QWEN_SHARD_1" "$QWEN_BASE/$QWEN_SHARD_1"
+    download "Qwen 2.5 7B Instruct Q4_K_M shard 2" "$QWEN_SHARD_2" "$QWEN_BASE/$QWEN_SHARD_2"
+
+    QWEN_TINY_BASE="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main"
+    QWEN_TINY="qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    download "Qwen 2.5 0.5B Instruct Q4_K_M" "$QWEN_TINY" "$QWEN_TINY_BASE/$QWEN_TINY"
+
+    # OCR is optional on Wayland because capture/recognition quality varies by
+    # compositor and target app. Split fallback profiles use it when available.
+    OCRS_BASE="https://ocrs-models.s3-accelerate.amazonaws.com"
+    download "ocrs text detection model" "text-detection.rten" "$OCRS_BASE/text-detection.rten"
+    download "ocrs text recognition model" "text-recognition.rten" "$OCRS_BASE/text-recognition.rten"
+else
+    echo ""
+    echo "Split Whisper/Qwen/OCR models were skipped."
+    echo "Set MURMUR_FETCH_SPLIT=1 to fetch the weaker-machine fallback pipeline."
+fi
 
 echo ""
 echo "Done. Run 'murmurctl models list' to verify."

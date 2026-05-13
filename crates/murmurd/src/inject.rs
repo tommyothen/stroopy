@@ -8,7 +8,9 @@ pub struct Injector {
 
 impl Injector {
     pub fn new(cfg: &InjectConfig) -> Self {
-        Self { method: cfg.method.clone() }
+        Self {
+            method: cfg.method.clone(),
+        }
     }
 
     pub fn inject(&self, text: &str) -> Result<()> {
@@ -42,10 +44,18 @@ impl Injector {
             let mut stdin = stdin;
             stdin.write_all(text.as_bytes())?;
         }
-        child.wait()?;
+        let copy_status = child.wait()?;
+        if !copy_status.success() {
+            anyhow::bail!("wl-copy failed with {copy_status}");
+        }
 
         // Paste via wtype
-        Command::new("wtype").args(["-M", "ctrl", "-k", "v", "-m", "ctrl"]).status()?;
+        let paste_status = Command::new("wtype")
+            .args(["-M", "ctrl", "-k", "v", "-m", "ctrl"])
+            .status()?;
+        if !paste_status.success() {
+            anyhow::bail!("wtype paste failed with {paste_status}");
+        }
 
         Ok(())
     }

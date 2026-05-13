@@ -2,7 +2,7 @@
 # Source this before building murmurd to use a CUDA-compatible toolchain.
 #
 #   source scripts/build-env.sh
-#   cargo run -p murmurd
+#   cargo run -p murmurd --features cuda
 #
 # CUDA 13.x does not support GCC 16 (the current Arch default).
 # We point nvcc at a compatible host compiler via NVCC_PREPEND_FLAGS.
@@ -24,4 +24,5 @@ export PATH="/opt/cuda/bin:$PATH"
 
 echo "→ CUDA build env ready"
 echo "  PATH includes /opt/cuda/bin"
+echo "  build with: cargo build -p murmurd --features cuda"
 [[ -n "${NVCC_PREPEND_FLAGS:-}" ]] && echo "  nvcc -ccbin: /usr/bin/g++-$CUDA_HOST_GCC_VERSION"

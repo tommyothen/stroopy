@@ -1,5 +1,6 @@
 use anyhow::Result;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
@@ -22,6 +23,7 @@ pub fn new_live_buffer(capacity: usize) -> LiveBuffer {
 /// also pushed into it (capped at the VecDeque's capacity) for visualization.
 pub async fn record(
     stop_rx: oneshot::Receiver<()>,
+    sample_rate: u32,
     max_secs: u32,
     live: Option<LiveBuffer>,
 ) -> Result<Recording> {
@@ -29,7 +31,7 @@ pub async fn record(
     let rt = tokio::runtime::Handle::current();
 
     std::thread::spawn(move || {
-        let result = record_blocking(stop_rx, max_secs, rt, live);
+        let result = record_blocking(stop_rx, sample_rate, max_secs, rt, live);
         let _ = tx.send(result);
     });
 
@@ -38,6 +40,7 @@ pub async fn record(
 
 fn record_blocking(
     stop_rx: oneshot::Receiver<()>,
+    sample_rate: u32,
     max_secs: u32,
     rt: tokio::runtime::Handle,
     live: Option<LiveBuffer>,
@@ -52,8 +55,7 @@ fn record_blocking(
         .find(|c| c.channels() == 1 || c.channels() == 2)
         .ok_or_else(|| anyhow::anyhow!("No supported input config"))?;
 
-    // In cpal 0.17, SampleRate is a type alias for u32
-    let target_rate: cpal::SampleRate = 16000;
+    let target_rate: cpal::SampleRate = sample_rate.max(1);
     let config = if supported.min_sample_rate() <= target_rate
         && target_rate <= supported.max_sample_rate()
     {
@@ -64,32 +66,57 @@ fn record_blocking(
 
     let channels = config.channels() as usize;
     let native_rate: u32 = config.sample_rate();
+    let sample_format = config.sample_format();
+    let stream_config = config.into();
     let samples: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
-    let samples_clone = Arc::clone(&samples);
 
-    let live_clone = live.clone();
-    let stream = device.build_input_stream(
-        &config.into(),
-        move |data: &[f32], _| {
-            let mono: Vec<f32> = data
-                .chunks(channels)
-                .map(|ch| ch.iter().sum::<f32>() / channels as f32)
-                .collect();
-            samples_clone.lock().unwrap().extend(mono.iter().copied());
-            if let Some(live) = &live_clone {
-                let mut buf = live.lock().unwrap();
-                let cap = buf.capacity();
-                for s in mono {
-                    if buf.len() == cap {
-                        buf.pop_front();
-                    }
-                    buf.push_back(s);
-                }
-            }
-        },
-        |e| tracing::error!("Audio stream error: {}", e),
-        None,
-    )?;
+    let stream = match sample_format {
+        SampleFormat::I8 => {
+            build_input_stream::<i8>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        SampleFormat::I16 => {
+            build_input_stream::<i16>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        SampleFormat::I24 => build_input_stream::<cpal::I24>(
+            &device,
+            &stream_config,
+            channels,
+            &samples,
+            live.clone(),
+        )?,
+        SampleFormat::I32 => {
+            build_input_stream::<i32>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        SampleFormat::I64 => {
+            build_input_stream::<i64>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        SampleFormat::U8 => {
+            build_input_stream::<u8>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        SampleFormat::U16 => {
+            build_input_stream::<u16>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        SampleFormat::U24 => build_input_stream::<cpal::U24>(
+            &device,
+            &stream_config,
+            channels,
+            &samples,
+            live.clone(),
+        )?,
+        SampleFormat::U32 => {
+            build_input_stream::<u32>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        SampleFormat::U64 => {
+            build_input_stream::<u64>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        SampleFormat::F32 => {
+            build_input_stream::<f32>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        SampleFormat::F64 => {
+            build_input_stream::<f64>(&device, &stream_config, channels, &samples, live.clone())?
+        }
+        other => anyhow::bail!("Unsupported input sample format: {other:?}"),
+    };
 
     stream.play()?;
 
@@ -109,16 +136,64 @@ fn record_blocking(
     drop(stream);
 
     let duration_ms = start.elapsed().as_millis() as u64;
-    let raw = Arc::try_unwrap(samples).unwrap().into_inner().unwrap();
+    let raw = {
+        let mut guard = samples
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Audio sample buffer lock poisoned"))?;
+        std::mem::take(&mut *guard)
+    };
 
-    // Resample to 16kHz if the device recorded at a different rate
-    let resampled = if native_rate != 16000 {
-        resample_linear(&raw, native_rate, 16000)
+    let resampled = if native_rate != target_rate {
+        resample_linear(&raw, native_rate, target_rate)
     } else {
         raw
     };
 
-    Ok(Recording { samples: resampled, duration_ms })
+    Ok(Recording {
+        samples: resampled,
+        duration_ms,
+    })
+}
+
+fn build_input_stream<T>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    channels: usize,
+    samples: &Arc<Mutex<Vec<f32>>>,
+    live: Option<LiveBuffer>,
+) -> Result<cpal::Stream>
+where
+    T: Sample + SizedSample,
+    f32: FromSample<T>,
+{
+    let samples = Arc::clone(samples);
+    let stream = device.build_input_stream(
+        config,
+        move |data: &[T], _| {
+            let mono: Vec<f32> = data
+                .chunks(channels)
+                .map(|ch| ch.iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / channels as f32)
+                .collect();
+
+            if let Ok(mut recorded) = samples.lock() {
+                recorded.extend(mono.iter().copied());
+            }
+            if let Some(live) = &live {
+                if let Ok(mut buf) = live.lock() {
+                    let cap = buf.capacity();
+                    for s in mono {
+                        if buf.len() == cap {
+                            buf.pop_front();
+                        }
+                        buf.push_back(s);
+                    }
+                }
+            }
+        },
+        |e| tracing::error!("Audio stream error: {}", e),
+        None,
+    )?;
+    Ok(stream)
 }
 
 fn resample_linear(input: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {

@@ -1,6 +1,6 @@
 //! Synthesized start/stop tones for record events.
 
-use rodio::{OutputStream, OutputStreamHandle, Source, source::SineWave};
+use rodio::{source::SineWave, OutputStream, OutputStreamHandle, Source};
 use std::time::Duration;
 
 pub struct ChimePlayer {
@@ -12,7 +12,10 @@ pub struct ChimePlayer {
 impl ChimePlayer {
     pub fn new() -> Option<Self> {
         match OutputStream::try_default() {
-            Ok((stream, handle)) => Some(Self { _stream: stream, handle }),
+            Ok((stream, handle)) => Some(Self {
+                _stream: stream,
+                handle,
+            }),
             Err(e) => {
                 tracing::warn!("Audio output unavailable for chimes: {}", e);
                 None

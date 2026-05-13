@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 /// Full theme definition — loaded from a TOML file and hot-reloaded
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,10 +60,18 @@ pub struct ThemeOverlay {
     pub bar_min_height: f32,
 }
 
-fn default_bar_count() -> u32 { 32 }
-fn default_bar_spacing() -> f32 { 3.0 }
-fn default_bar_radius() -> f32 { 2.0 }
-fn default_bar_min_height() -> f32 { 3.0 }
+fn default_bar_count() -> u32 {
+    32
+}
+fn default_bar_spacing() -> f32 {
+    3.0
+}
+fn default_bar_radius() -> f32 {
+    2.0
+}
+fn default_bar_min_height() -> f32 {
+    3.0
+}
 
 // ── Shipped presets ──────────────────────────────────────────────────────────
 
@@ -70,15 +79,27 @@ pub fn catppuccin_mocha() -> Theme {
     Theme {
         name: "Catppuccin Mocha".into(),
         colors: ThemeColors {
-            accent: "#cba6f7".into(),   // mauve
+            accent: "#cba6f7".into(),     // mauve
             background: "#1e1e2e".into(), // base
-            text: "#cdd6f4".into(),      // text
-            muted: "#585b70".into(),     // surface2
-            error: "#f38ba8".into(),     // red
-            success: "#a6e3a1".into(),   // green
+            text: "#cdd6f4".into(),       // text
+            muted: "#585b70".into(),      // surface2
+            error: "#f38ba8".into(),      // red
+            success: "#a6e3a1".into(),    // green
         },
-        font: ThemeFont { family: "JetBrainsMono Nerd Font".into(), size: 13.0 },
-        overlay: ThemeOverlay { border_radius: 12.0, padding: 16.0, blur: true, glow: 0.4, bar_count: 32, bar_spacing: 3.0, bar_radius: 2.0, bar_min_height: 3.0 },
+        font: ThemeFont {
+            family: "JetBrainsMono Nerd Font".into(),
+            size: 13.0,
+        },
+        overlay: ThemeOverlay {
+            border_radius: 12.0,
+            padding: 16.0,
+            blur: true,
+            glow: 0.4,
+            bar_count: 32,
+            bar_spacing: 3.0,
+            bar_radius: 2.0,
+            bar_min_height: 3.0,
+        },
     }
 }
 
@@ -93,8 +114,20 @@ pub fn tokyo_night() -> Theme {
             error: "#f7768e".into(),
             success: "#9ece6a".into(),
         },
-        font: ThemeFont { family: "JetBrainsMono Nerd Font".into(), size: 13.0 },
-        overlay: ThemeOverlay { border_radius: 10.0, padding: 14.0, blur: true, glow: 0.3, bar_count: 32, bar_spacing: 3.0, bar_radius: 2.0, bar_min_height: 3.0 },
+        font: ThemeFont {
+            family: "JetBrainsMono Nerd Font".into(),
+            size: 13.0,
+        },
+        overlay: ThemeOverlay {
+            border_radius: 10.0,
+            padding: 14.0,
+            blur: true,
+            glow: 0.3,
+            bar_count: 32,
+            bar_spacing: 3.0,
+            bar_radius: 2.0,
+            bar_min_height: 3.0,
+        },
     }
 }
 
@@ -109,8 +142,20 @@ pub fn gruvbox_dark() -> Theme {
             error: "#fb4934".into(),
             success: "#b8bb26".into(),
         },
-        font: ThemeFont { family: "JetBrainsMono Nerd Font".into(), size: 13.0 },
-        overlay: ThemeOverlay { border_radius: 4.0, padding: 12.0, blur: false, glow: 0.0, bar_count: 32, bar_spacing: 3.0, bar_radius: 0.0, bar_min_height: 3.0 },
+        font: ThemeFont {
+            family: "JetBrainsMono Nerd Font".into(),
+            size: 13.0,
+        },
+        overlay: ThemeOverlay {
+            border_radius: 4.0,
+            padding: 12.0,
+            blur: false,
+            glow: 0.0,
+            bar_count: 32,
+            bar_spacing: 3.0,
+            bar_radius: 0.0,
+            bar_min_height: 3.0,
+        },
     }
 }
 
@@ -125,8 +170,20 @@ pub fn nord() -> Theme {
             error: "#bf616a".into(),
             success: "#a3be8c".into(),
         },
-        font: ThemeFont { family: "JetBrainsMono Nerd Font".into(), size: 13.0 },
-        overlay: ThemeOverlay { border_radius: 8.0, padding: 14.0, blur: true, glow: 0.2, bar_count: 32, bar_spacing: 3.0, bar_radius: 2.0, bar_min_height: 3.0 },
+        font: ThemeFont {
+            family: "JetBrainsMono Nerd Font".into(),
+            size: 13.0,
+        },
+        overlay: ThemeOverlay {
+            border_radius: 8.0,
+            padding: 14.0,
+            blur: true,
+            glow: 0.2,
+            bar_count: 32,
+            bar_spacing: 3.0,
+            bar_radius: 2.0,
+            bar_min_height: 3.0,
+        },
     }
 }
 
@@ -141,7 +198,10 @@ pub fn tommy() -> Theme {
             error: "#E27878".into(),
             success: "#A4D67E".into(),
         },
-        font: ThemeFont { family: "JetBrainsMono Nerd Font".into(), size: 13.0 },
+        font: ThemeFont {
+            family: "JetBrainsMono Nerd Font".into(),
+            size: 13.0,
+        },
         overlay: ThemeOverlay {
             border_radius: 28.0,
             padding: 12.0,
@@ -166,8 +226,20 @@ pub fn rose_pine() -> Theme {
             error: "#eb6f92".into(),
             success: "#31748f".into(),
         },
-        font: ThemeFont { family: "JetBrainsMono Nerd Font".into(), size: 13.0 },
-        overlay: ThemeOverlay { border_radius: 12.0, padding: 16.0, blur: true, glow: 0.35, bar_count: 32, bar_spacing: 3.0, bar_radius: 2.0, bar_min_height: 3.0 },
+        font: ThemeFont {
+            family: "JetBrainsMono Nerd Font".into(),
+            size: 13.0,
+        },
+        overlay: ThemeOverlay {
+            border_radius: 12.0,
+            padding: 16.0,
+            blur: true,
+            glow: 0.35,
+            bar_count: 32,
+            bar_spacing: 3.0,
+            bar_radius: 2.0,
+            bar_min_height: 3.0,
+        },
     }
 }
 
@@ -182,4 +254,42 @@ pub fn by_name(name: &str) -> Theme {
         "rose-pine" | "rosepine" => rose_pine(),
         _ => tommy(),
     }
+}
+
+/// Resolve a theme by preset key, direct TOML path, or
+/// `$XDG_CONFIG_HOME/murmur/themes/<name>.toml`.
+pub fn load(name_or_path: &str) -> Theme {
+    if let Some(theme) = load_from_explicit_path(name_or_path) {
+        return theme;
+    }
+
+    if let Some(theme) = load_from_config_theme_dir(name_or_path) {
+        return theme;
+    }
+
+    by_name(name_or_path)
+}
+
+fn load_from_explicit_path(name_or_path: &str) -> Option<Theme> {
+    let path = Path::new(name_or_path);
+    if path.components().next().is_none() || !path.exists() {
+        return None;
+    }
+    load_from_path(path)
+}
+
+fn load_from_config_theme_dir(name: &str) -> Option<Theme> {
+    if name.contains(std::path::MAIN_SEPARATOR) || name.ends_with(".toml") {
+        return None;
+    }
+
+    let path: PathBuf = crate::config::config_dir()
+        .join("themes")
+        .join(format!("{name}.toml"));
+    load_from_path(&path)
+}
+
+fn load_from_path(path: &Path) -> Option<Theme> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    toml::from_str::<Theme>(&raw).ok()
 }

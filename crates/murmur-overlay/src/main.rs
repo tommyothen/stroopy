@@ -3,11 +3,13 @@ mod spectrum;
 
 use anyhow::Result;
 use murmur_core::config::Config;
-use tracing_subscriber::{EnvFilter, fmt};
+use tracing_subscriber::{fmt, EnvFilter};
 
 fn main() -> Result<()> {
     fmt()
-        .with_env_filter(EnvFilter::from_default_env().add_directive("murmur_overlay=info".parse()?))
+        .with_env_filter(
+            EnvFilter::from_default_env().add_directive("murmur_overlay=info".parse()?),
+        )
         .init();
 
     let cfg = load_config();
@@ -17,23 +19,9 @@ fn main() -> Result<()> {
 }
 
 fn load_config() -> Config {
-    let path = config_path();
-    if path.exists() {
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|raw| toml::from_str(&raw).ok())
-            .unwrap_or_default()
-    } else {
-        Config::default()
-    }
+    murmur_core::config::load_or_default().unwrap_or_default()
 }
 
 pub fn config_path() -> std::path::PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_default();
-            std::path::PathBuf::from(home).join(".config")
-        });
-    base.join("murmur/config.toml")
+    murmur_core::config::config_path()
 }
