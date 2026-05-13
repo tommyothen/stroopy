@@ -3,6 +3,51 @@
 set -euo pipefail
 
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/murmur/models"
+FETCH_SPLIT="${MURMUR_FETCH_SPLIT:-0}"
+
+usage() {
+    cat <<'EOF'
+Usage: scripts/fetch-models.sh [options]
+
+Options:
+  --split           Also fetch Whisper/Qwen/OCR fallback models.
+  --data-dir DIR    Download into DIR instead of $XDG_DATA_HOME/murmur/models.
+  -h, --help        Show this help.
+
+Environment overrides:
+  MURMUR_GEMMA4_REPO
+  MURMUR_GEMMA4_MODEL
+  MURMUR_GEMMA4_MMPROJ
+  MURMUR_FETCH_SPLIT=1
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --split)
+            FETCH_SPLIT=1
+            shift
+            ;;
+        --data-dir)
+            DATA_DIR="$2"
+            shift 2
+            ;;
+        --data-dir=*)
+            DATA_DIR="${1#*=}"
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
 mkdir -p "$DATA_DIR"
 
 download() {
@@ -34,7 +79,7 @@ GEMMA_MMPROJ="${MURMUR_GEMMA4_MMPROJ:-gemma-4-E4B-it.mmproj-Q8_0.gguf}"
 download "Gemma 4 E4B GGUF ($GEMMA_REPO)" "$GEMMA_MODEL" "$GEMMA_BASE/$GEMMA_MODEL"
 download "Gemma 4 E4B mmproj ($GEMMA_REPO)" "$GEMMA_MMPROJ" "$GEMMA_BASE/$GEMMA_MMPROJ"
 
-if [[ "${MURMUR_FETCH_SPLIT:-0}" == "1" ]]; then
+if [[ "$FETCH_SPLIT" == "1" ]]; then
     echo ""
     echo "Fetching split-pipeline fallback models..."
 
@@ -66,7 +111,7 @@ if [[ "${MURMUR_FETCH_SPLIT:-0}" == "1" ]]; then
 else
     echo ""
     echo "Split Whisper/Qwen/OCR models were skipped."
-    echo "Set MURMUR_FETCH_SPLIT=1 to fetch the weaker-machine fallback pipeline."
+    echo "Run with --split to fetch the weaker-machine fallback pipeline."
 fi
 
 echo ""

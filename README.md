@@ -34,48 +34,91 @@ The default profile does not use OCR. OCR is still available for split fallback
 profiles, but it is not on the hot path because Wayland screenshot/OCR behavior
 varies by compositor and target app.
 
-## Quick Start
+## Install
 
-Dependencies:
+Murmur is still source-installed for now, but the install path is no longer a
+pile of one-off commands.
+
+Host packages you need:
 
 - Rust toolchain
-- CUDA toolkit for GPU builds
 - `wtype`
 - `wl-clipboard`
+- `grim`
 - Hyprland
-- `grim` for screenshot context
-
-Fetch the default Gemma GGUF and matching multimodal projector:
+- CUDA toolkit if you want GPU builds
 
 ```bash
-./scripts/fetch-models.sh
+./scripts/install.sh
 ```
 
-Generate config and profiles:
+The installer:
+
+- detects NVIDIA/CUDA and builds the right release binaries
+- installs `murmurd`, `murmur-overlay`, and `murmurctl` to `~/.local/bin`
+- installs helper scripts under `~/.local/share/murmur`
+- writes `~/.config/systemd/user/murmurd.service`
+- runs `murmurctl init`, which probes your hardware and chooses a profile
+
+Common install variants:
 
 ```bash
-cargo run -p murmurctl -- config init --force
+./scripts/install.sh --fetch-models
+./scripts/install.sh --profile desktop-gemma4 --fetch-models
+./scripts/install.sh --profile chromebook --split-models
+./scripts/install.sh --no-cuda --no-service
 ```
 
-Run the daemon in dev mode with CUDA:
+After install:
 
 ```bash
-source scripts/build-env.sh
-cargo build -p murmur-overlay -p murmurctl
-RUST_BACKTRACE=1 RUST_LOG=info,murmurd=debug,murmur_core=debug cargo run -p murmurd --features cuda
+murmurctl doctor
+systemctl --user daemon-reload
+systemctl --user enable --now murmurd
 ```
 
-Useful debug commands from another terminal:
+If `~/.local/bin` is not in your shell PATH, either add it or run the installed
+binary directly as `~/.local/bin/murmurctl`.
+
+## First-Run Guide
+
+`murmurctl init` is the guided setup entrypoint. It checks CPU threads, system
+memory, NVIDIA GPU/VRAM, and whether you are inside Hyprland. Then it writes
+`~/.config/murmur/config.toml` plus bundled profiles under
+`~/.config/murmur/profiles`.
+
+Profile recommendations:
+
+- `desktop-gemma4`: NVIDIA GPU with at least 8 GiB VRAM. Gemma 4 MTMD handles audio plus screenshot context.
+- `local-split`: smaller NVIDIA GPUs. Whisper transcribes, Qwen cleans up, OCR provides text context.
+- `chromebook`: no large NVIDIA GPU. Smaller CPU-oriented split profile.
+
+Useful commands:
 
 ```bash
-cargo run -p murmurctl -- status
-cargo run -p murmurctl -- models list
-cargo run -p murmurctl -- config profiles
+murmurctl init --force
+murmurctl init --profile chromebook --force
+murmurctl init --fetch-models
+murmurctl doctor
 ```
 
 ## Model Fetching
 
-The fetch script uses `curl`, not Ollama and not the Hugging Face CLI.
+Model fetching uses `curl`, not Ollama and not the Hugging Face CLI.
+
+From an installed build:
+
+```bash
+murmurctl models fetch
+murmurctl models fetch --split
+```
+
+From the source tree:
+
+```bash
+./scripts/fetch-models.sh
+./scripts/fetch-models.sh --split
+```
 
 Default downloads:
 
@@ -91,13 +134,8 @@ MURMUR_GEMMA4_MMPROJ=mmproj.gguf \
 ./scripts/fetch-models.sh
 ```
 
-To fetch split fallback assets too:
-
-```bash
-MURMUR_FETCH_SPLIT=1 ./scripts/fetch-models.sh
-```
-
-That adds Whisper, Qwen, and OCR model files for lower-end/split profiles.
+The split bundle adds Whisper, Qwen, and OCR model files for lower-end fallback
+profiles.
 
 ## Profiles
 
@@ -161,8 +199,8 @@ max_entries = 2000
 min_count = 1
 
 [overlay]
-theme = "catppuccin-mocha"
-style = "pulse"
+theme = "murmur"
+style = "spectrum"
 anchor = "bottom_center"
 sounds = true
 
@@ -264,8 +302,7 @@ Current focus:
 
 - Make Gemma MTMD reliable for real daily dictation.
 - Improve prompt tuning for prose/code/terminal transitions.
-- Add a better first-run `murmur init` hardware recommender.
-- Add explicit vocabulary management commands.
+- Add vocabulary management commands.
 - Improve screen context beyond screenshot-only on Wayland.
 
 Later:
