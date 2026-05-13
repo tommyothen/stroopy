@@ -1,156 +1,131 @@
 # murmur
 
-Local, screen-aware voice typing for Linux. No cloud. No telemetry. Riceable.
+Local, screen-aware voice typing for Linux. No cloud. No telemetry.
 
-> **Status:** early development — scaffolded, not yet functional. See [Roadmap](#roadmap).
+> Status: experimental but usable on Hyprland. The current default path is a
+> local llama.cpp multimodal Gemma pipeline for higher-end NVIDIA desktops.
 
----
+## What It Is
 
-## What it is
+Murmur is a local voice typing daemon for Wayland/Hyprland. Hold a hotkey,
+speak, release, and Murmur inserts text into the focused app.
 
-Murmur is a voice typing daemon for Wayland/Hyprland that turns speech into text in any focused window. Unlike Wispr Flow or Vibe Typer, everything runs locally on your hardware — the speech recognition, the cleanup model, the context capture. Nothing leaves your machine.
+The goal is not just raw transcription. Murmur is meant to understand the
+surface you are typing into: prose, notes, terminals, code editors, config
+files, markdown, and app-specific words. Everything runs locally.
 
-It's built to fit into a riced desktop. The recording overlay is a native `wlr-layer-shell` surface (not a webview popup), composites with Hyprland blur, and hot-reloads from a TOML theme file without restarting.
+## Current Default Pipeline
 
----
+The desktop default is `desktop-gemma4`:
 
-## Goals
-
-- **100% local** — llama.cpp models for transcription, multimodal context, and cleanup. Works offline.
-- **Gemma-first on desktop** — the default profile uses Gemma 4 E4B MTMD so one model can hear audio, use a screenshot from the focused window, and write the final text.
-- **Context-aware** — captures the focused window and uses it to ground the output. Split fallback profiles can still use OCR on weaker machines.
-- **Riceable** — layer-shell overlay, 5 built-in themes, hot-reload config, Waybar/eww integration.
-- **Smart over time** — a local knowledge bank learns your vocabulary, jargon, and style. Corrections feed back in.
-- **Keyboard-first** — `murmurctl` covers everything. The Tauri GUI is optional.
-
----
-
-## How it works
-
-Hold your hotkey → speak → release. That's it.
-
-Under the hood:
-
-```
-hotkey pressed
-  → audio capture starts (cpal, 16kHz mono)
-  → focused-window screenshot captured in parallel
-hotkey released
-  → llama.cpp MTMD Gemma 4 transcribes from audio + screen context
-  → optional cleanup/split pipeline applies profile-specific cleanup
-  → text injected at cursor via wtype
+```text
+hotkey press
+  -> detect focused Hyprland window
+  -> capture audio
+  -> capture focused-window screenshot
+hotkey release
+  -> llama.cpp MTMD Gemma 4 E4B transcribes audio + screenshot
+  -> sanitize leaked model markers / prompt metadata
+  -> learn useful words from successful insertions
+  -> inject text with wtype, or clipboard fallback
 ```
 
-Target latency: **< 800ms** from key-up to text on screen for a 5-second utterance on an 8GB+ NVIDIA GPU.
+The default profile does not use OCR. OCR is still available for split fallback
+profiles, but it is not on the hot path because Wayland screenshot/OCR behavior
+varies by compositor and target app.
 
----
+## Quick Start
 
-## Architecture
+Dependencies:
 
-Three binaries, one daemon:
+- Rust toolchain
+- CUDA toolkit for GPU builds
+- `wtype`
+- `wl-clipboard`
+- Hyprland
+- `grim` for screenshot context
 
-```
-murmurd          — the engine (hotkey, audio, ASR, LLM, injection, IPC)
-murmur-overlay   — recording overlay (wlr-layer-shell, iced, GPU-rendered)
-murmurctl        — CLI + TUI (status, config, knowledge bank, Waybar module)
-```
-
-The overlay is a separate process — kill and replace it with your own if you want, as long as it speaks the IPC event stream.
-
----
-
-## Models
-
-| Role | Model | VRAM held | When |
-|---|---|---|---|
-| Multimodal transcription | Gemma 4 E4B Instruct GGUF + mmproj | quant-dependent | default desktop profile |
-| Split fallback ASR | Whisper Large v3 Turbo | ~1.6 GB | opt-in fallback |
-| Split fallback cleanup | Qwen 2.5 7B Instruct Q4\_K\_M (sharded) | ~4.4 GB | opt-in fallback |
-| Low-end fallback | Whisper Base English + Qwen 2.5 0.5B Q4\_K\_M | small | Chromebook profile |
-
-The default desktop path runs locally through `llama.cpp` with CUDA acceleration and does not require Ollama or the Hugging Face CLI. The fetch script uses `curl` to download a llama.cpp-ready Gemma GGUF and matching `mmproj`; set `MURMUR_FETCH_SPLIT=1` only if you also want the older Whisper/Qwen/OCR fallback assets.
+Fetch the default Gemma GGUF and matching multimodal projector:
 
 ```bash
 ./scripts/fetch-models.sh
 ```
 
----
+Generate config and profiles:
 
-## Themes
-
-Ships five built-in presets:
-
-| Key | Theme |
-|---|---|
-| `catppuccin-mocha` | Catppuccin Mocha (default) |
-| `tokyo-night` | Tokyo Night |
-| `gruvbox` | Gruvbox Dark |
-| `nord` | Nord |
-| `rose-pine` | Rosé Pine |
-
-Set in `~/.config/murmur/config.toml`:
-
-```toml
-[overlay]
-theme = "tokyo-night"
-style = "pulse"   # pulse/compact spectrum | waveform | spectrum | bar | none
-anchor = "bottom_center"
-opacity = 0.92
+```bash
+cargo run -p murmurctl -- config init --force
 ```
 
-Changes hot-reload — no restart needed.
+Run the daemon in dev mode with CUDA:
 
-To use a custom theme, point `theme` at a TOML file path or drop a file in `~/.config/murmur/themes/mytheme.toml`.
-
----
-
-## Hyprland setup
-
-```ini
-# ~/.config/hypr/hyprland.conf
-bind  = SUPER, grave, submap, murmur_record
-
-submap = murmur_record
-bind  = , catchall, submap, reset
-bindr = SUPER, grave, submap, reset
-submap = reset
+```bash
+source scripts/build-env.sh
+cargo build -p murmur-overlay -p murmurctl
+RUST_BACKTRACE=1 RUST_LOG=info,murmurd=debug,murmur_core=debug cargo run -p murmurd --features cuda
 ```
 
-Hold `Super+Space` to record, release to transcribe. The key combo is configurable.
+Useful debug commands from another terminal:
 
----
-
-## Waybar module
-
-```json
-"custom/murmur": {
-    "exec": "murmurctl status --json",
-    "interval": 1,
-    "return-type": "json",
-    "on-click": "murmurctl stop"
-}
+```bash
+cargo run -p murmurctl -- status
+cargo run -p murmurctl -- models list
+cargo run -p murmurctl -- config profiles
 ```
 
-Add CSS classes `#custom-murmur.idle`, `.recording`, `.processing`, `.offline` to your Waybar stylesheet.
+## Model Fetching
 
----
+The fetch script uses `curl`, not Ollama and not the Hugging Face CLI.
+
+Default downloads:
+
+- `gemma-4-E4B-it.Q4_K_M.gguf`
+- `gemma-4-E4B-it.mmproj-Q8_0.gguf`
+
+The default repo can be overridden:
+
+```bash
+MURMUR_GEMMA4_REPO=some/repo \
+MURMUR_GEMMA4_MODEL=model.gguf \
+MURMUR_GEMMA4_MMPROJ=mmproj.gguf \
+./scripts/fetch-models.sh
+```
+
+To fetch split fallback assets too:
+
+```bash
+MURMUR_FETCH_SPLIT=1 ./scripts/fetch-models.sh
+```
+
+That adds Whisper, Qwen, and OCR model files for lower-end/split profiles.
+
+## Profiles
+
+Murmur loads `~/.config/murmur/config.toml`, then overlays
+`~/.config/murmur/profiles/<profile>.toml`.
+
+Bundled profiles:
+
+- `desktop-gemma4`: llama.cpp MTMD Gemma 4 for audio + focused-window screenshot.
+- `local-split`: Whisper ASR + llama.cpp Qwen cleanup + OCR.
+- `chromebook`: smaller CPU-oriented Whisper + tiny Qwen cleanup + OCR.
+
+Temporary override:
+
+```bash
+MURMUR_PROFILE=chromebook cargo run -p murmurd
+```
 
 ## Config
 
-Full config lives at `$XDG_CONFIG_HOME/murmur/config.toml` (defaults to `~/.config/murmur/config.toml`). Murmur loads that file first, then overlays an optional profile from `~/.config/murmur/profiles/<name>.toml`. Generate a starter config and profiles with:
-
-```bash
-murmurctl config init
-```
-
-Use `MURMUR_PROFILE=chromebook murmurd` to temporarily override the active profile.
+Starter config:
 
 ```toml
 [pipeline]
 profile = "desktop-gemma4"
-transcription = "llama_mtmd"        # whisper_cpp | llama_mtmd
-cleanup = "none"                    # llama_cpp | fast_local | none
-screen_context = "screenshot"       # none | ocr | screenshot | ocr_and_screenshot
+transcription = "llama_mtmd"  # whisper_cpp | llama_mtmd
+cleanup = "none"              # llama_cpp | fast_local | none
+screen_context = "screenshot" # none | ocr | screenshot | ocr_and_screenshot
 
 [hotkey]
 bind = "SUPER, Space"
@@ -159,21 +134,15 @@ bind = "SUPER, Space"
 sample_rate = 16000
 max_duration_secs = 120
 
-[asr]
-# Used by whisper_cpp / split profiles only.
-cuda = true
-language = ""   # empty = auto-detect
-
 [llm]
 enabled = true
-# For Gemma 4 MTMD, point these at a llama.cpp-ready GGUF and matching mmproj.
 model_path = "~/.local/share/murmur/models/gemma-4-E4B-it.Q4_K_M.gguf"
 mmproj_path = "~/.local/share/murmur/models/gemma-4-E4B-it.mmproj-Q8_0.gguf"
-gpu_layers = -1          # -1 = offload all layers
+gpu_layers = -1
 allow_cpu = false
 context_size = 8192
 max_tokens = 192
-chat_template = ""       # empty = use GGUF-baked template
+chat_template = ""
 cleanup_timeout_ms = 2500
 transcription_timeout_ms = 7000
 mtmd_threads = 4
@@ -181,15 +150,12 @@ mtmd_threads = 4
 [screen]
 enabled = true
 focused_window_only = true
-max_chars = 1600
 capture_timeout_ms = 900
-ocr_timeout_ms = 5000
 completion_wait_ms = 250
 screenshot_max_width = 1280
 
 [knowledge]
 enabled = true
-# defaults to ~/.local/share/murmur/knowledge/vocabulary.json
 max_prompt_terms = 64
 max_entries = 2000
 min_count = 1
@@ -201,78 +167,137 @@ anchor = "bottom_center"
 sounds = true
 
 [inject]
-method = "wtype"   # wtype | clipboard
+method = "wtype" # wtype | clipboard
 ```
 
-Bundled profiles:
+## Local Vocabulary Memory
 
-- `desktop-gemma4`: one llama.cpp MTMD Gemma 4 model for audio + focused-window screenshot context.
-- `local-split`: Whisper + llama.cpp Qwen + OCR, all in-process.
-- `chromebook`: CPU Whisper Base English + Qwen 2.5 0.5B cleanup + OCR-only context.
+Murmur keeps a local learned vocabulary at:
 
-The official Google Gemma 4 Hugging Face collection provides the source weights. llama.cpp needs GGUF, so Murmur's fetch script currently points at a llama.cpp-ready Gemma 4 E4B GGUF repo by default. You can override `MURMUR_GEMMA4_REPO`, `MURMUR_GEMMA4_MODEL`, and `MURMUR_GEMMA4_MMPROJ` if you want another quantization or your own conversion.
+```text
+~/.local/share/murmur/knowledge/vocabulary.json
+```
 
-Murmur also keeps a local learned vocabulary at `~/.local/share/murmur/knowledge/vocabulary.json`.
-Successful insertions teach it names, places, code identifiers, paths, and other repeated terms; the highest-signal terms are fed back into future transcription prompts.
+After successful insertions, it stores useful words, names, places, paths, and
+code identifiers. On later recordings, the highest-signal terms are included in
+the transcription prompt so Gemma has more context than just the current screen.
 
----
+This is intentionally simple for now: a local weighted vocabulary, not an
+embedding database. It is private local state and is not committed by the repo.
+
+## Hyprland Setup
+
+Example hold-to-record binding:
+
+```ini
+bind  = SUPER, Space, submap, murmur_record
+
+submap = murmur_record
+bind  = , catchall, submap, reset
+bindr = SUPER, Space, submap, reset
+submap = reset
+```
+
+The daemon listens for the Hyprland submap transitions and treats entering the
+recording submap as press, and leaving it as release.
+
+## Overlay
+
+`murmur-overlay` is a separate `wlr-layer-shell` process. It subscribes to daemon
+IPC events and renders the recording state, audio levels, and completion state.
+
+Built-in theme keys:
+
+- `murmur`
+- `catppuccin-mocha`
+- `tokyo-night`
+- `gruvbox`
+- `nord`
+- `rose-pine`
+
+Custom themes can be passed as direct TOML paths or placed under:
+
+```text
+~/.config/murmur/themes/<name>.toml
+```
+
+## Waybar
+
+```json
+"custom/murmur": {
+    "exec": "murmurctl status --json",
+    "interval": 1,
+    "return-type": "json",
+    "on-click": "murmurctl stop"
+}
+```
+
+Use CSS classes:
+
+- `#custom-murmur.idle`
+- `#custom-murmur.recording`
+- `#custom-murmur.processing`
+- `#custom-murmur.offline`
+
+## Architecture
+
+Workspace crates:
+
+```text
+murmur-core     shared config, IPC types, themes
+murmurd         daemon: hotkey, audio, models, screen capture, injection
+murmur-overlay  Wayland layer-shell overlay
+murmurctl       CLI for status, config, model helpers
+```
+
+Runtime modules in `murmurd`:
+
+- `engine`: selects Whisper, llama.cpp text cleanup, or llama.cpp MTMD.
+- `llm`: llama.cpp and MTMD runtime.
+- `screen`: focused-window screenshot and optional OCR.
+- `knowledge`: local learned vocabulary.
+- `pipeline`: hotkey-to-injection orchestration.
 
 ## Roadmap
 
-### v0.1 — walking skeleton ✓
-- [x] Hyprland hotkey listener (submap events)
-- [x] Audio capture via cpal
-- [x] Whisper transcription (CUDA)
-- [x] Text injection via wtype
-- [x] `wlr-layer-shell` overlay with rounded spectrum styles and mic icon
-- [x] Custom themes (Murmur / Catppuccin / Tokyo Night / Gruvbox / Nord / Rosé Pine)
-- [x] Start/stop sound chimes
-- [x] `murmurctl status --json` (Waybar)
+Current focus:
 
-### v0.2 — cleanup pass (in progress)
-- [x] Local LLM integration via llama.cpp + CUDA
-- [x] Filler word removal, punctuation, capitalization
-- [x] App-aware mode detection — Hyprland WM-class drives a per-mode system prompt (default / code / terminal)
-- [x] Modular engine selection for Whisper/Qwen split and Gemma MTMD profiles
-- [x] Local learned vocabulary for repeated words and identifiers
-- [ ] `murmurctl tui` dashboard
+- Make Gemma MTMD reliable for real daily dictation.
+- Improve prompt tuning for prose/code/terminal transitions.
+- Add a better first-run `murmur init` hardware recommender.
+- Add explicit vocabulary management commands.
+- Improve screen context beyond screenshot-only on Wayland.
 
-### v0.3 — sees your screen
-- [ ] AT-SPI accessibility tree capture
-- [x] Focused-window screenshot capture for MTMD profiles
-- [x] OCR fallback with ocrs for split profiles
-- [ ] Context-grounded multimodal prompt tuning
-- [ ] Voice commands ("new line", "scratch that", "rewrite formally")
+Later:
 
-### v0.4 — knows your stuff
-- [ ] Local knowledge bank (LanceDB + fastembed)
-- [ ] Custom vocabulary (biases Whisper + LLM)
-- [ ] Auto-learn from corrections
-- [ ] Style mirroring from past output
-- [ ] Tauri UI for knowledge bank management
-
-### v1.0 — polish
-- [ ] Streaming transcript partials in overlay
-- [ ] Cross-compositor support (Sway, KDE, GNOME, X11)
-- [ ] AppImage / Flatpak / `cargo install`
-- [ ] Pre/post-transcribe plugin hooks
-
----
+- AT-SPI/accessibility context where available.
+- Streaming partials in the overlay.
+- Cross-compositor support.
+- AppImage/Flatpak packaging.
+- Richer local knowledge store if the simple vocabulary is not enough.
 
 ## Building
 
 ```bash
-# Dependencies: Rust 1.75+, wtype, wl-clipboard
-cargo build --release
-
-# With CUDA acceleration
-cargo build --release -p murmurd --features cuda
-cargo build --release -p murmur-overlay -p murmurctl
+cargo build --workspace
 ```
 
-`scripts/build-env.sh` prepares a CUDA-compatible compiler environment; CUDA itself is enabled through the `murmurd/cuda` Cargo feature. If `nvidia-smi -L` fails in the same shell that starts `murmurd`, Murmur will use CPU fallback and log that CUDA is not visible.
+CUDA daemon build:
 
----
+```bash
+source scripts/build-env.sh
+cargo build -p murmurd --features cuda
+cargo build -p murmur-overlay -p murmurctl
+```
+
+Verification:
+
+```bash
+cargo fmt --check
+cargo test --workspace
+cargo check --workspace
+cargo clippy --workspace --all-targets
+```
 
 ## License
 
