@@ -296,6 +296,12 @@ bind = "SUPER, Space"
 sample_rate = 16000
 max_duration_secs = 120
 
+[knowledge]
+enabled = true
+max_prompt_terms = 64
+max_entries = 2000
+min_count = 1
+
 [overlay]
 theme = "catppuccin-mocha"
 style = "pulse"

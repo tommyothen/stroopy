@@ -187,6 +187,13 @@ ocr_timeout_ms = 5000
 completion_wait_ms = 250
 screenshot_max_width = 1280
 
+[knowledge]
+enabled = true
+# defaults to ~/.local/share/murmur/knowledge/vocabulary.json
+max_prompt_terms = 64
+max_entries = 2000
+min_count = 1
+
 [overlay]
 theme = "catppuccin-mocha"
 style = "pulse"
@@ -205,6 +212,9 @@ Bundled profiles:
 
 The official Google Gemma 4 Hugging Face collection provides the source weights. llama.cpp needs GGUF, so Murmur's fetch script currently points at a llama.cpp-ready Gemma 4 E4B GGUF repo by default. You can override `MURMUR_GEMMA4_REPO`, `MURMUR_GEMMA4_MODEL`, and `MURMUR_GEMMA4_MMPROJ` if you want another quantization or your own conversion.
 
+Murmur also keeps a local learned vocabulary at `~/.local/share/murmur/knowledge/vocabulary.json`.
+Successful insertions teach it names, places, code identifiers, paths, and other repeated terms; the highest-signal terms are fed back into future transcription prompts.
+
 ---
 
 ## Roadmap
@@ -215,7 +225,7 @@ The official Google Gemma 4 Hugging Face collection provides the source weights.
 - [x] Whisper transcription (CUDA)
 - [x] Text injection via wtype
 - [x] `wlr-layer-shell` overlay with rounded spectrum styles and mic icon
-- [x] Custom themes (Tommy / Catppuccin / Tokyo Night / Gruvbox / Nord / Rosé Pine)
+- [x] Custom themes (Murmur / Catppuccin / Tokyo Night / Gruvbox / Nord / Rosé Pine)
 - [x] Start/stop sound chimes
 - [x] `murmurctl status --json` (Waybar)
 
@@ -224,6 +234,7 @@ The official Google Gemma 4 Hugging Face collection provides the source weights.
 - [x] Filler word removal, punctuation, capitalization
 - [x] App-aware mode detection — Hyprland WM-class drives a per-mode system prompt (default / code / terminal)
 - [x] Modular engine selection for Whisper/Qwen split and Gemma MTMD profiles
+- [x] Local learned vocabulary for repeated words and identifiers
 - [ ] `murmurctl tui` dashboard
 
 ### v0.3 — sees your screen

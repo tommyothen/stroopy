@@ -13,7 +13,7 @@ pub struct Theme {
 
 impl Default for Theme {
     fn default() -> Self {
-        tommy()
+        murmur()
     }
 }
 
@@ -187,9 +187,9 @@ pub fn nord() -> Theme {
     }
 }
 
-pub fn tommy() -> Theme {
+pub fn murmur() -> Theme {
     Theme {
-        name: "Tommy".into(),
+        name: "Murmur".into(),
         colors: ThemeColors {
             accent: "#8DDEFC".into(),     // hyprland active border
             background: "#0E1014".into(), // hyprland shadow
@@ -243,16 +243,16 @@ pub fn rose_pine() -> Theme {
     }
 }
 
-/// Resolve a theme by name key or fall back to Tommy (the default)
+/// Resolve a theme by name key or fall back to Murmur (the default)
 pub fn by_name(name: &str) -> Theme {
     match name {
-        "tommy" => tommy(),
+        "murmur" | "default" => murmur(),
         "catppuccin-mocha" | "catppuccin" => catppuccin_mocha(),
         "tokyo-night" | "tokyonight" => tokyo_night(),
         "gruvbox" | "gruvbox-dark" => gruvbox_dark(),
         "nord" => nord(),
         "rose-pine" | "rosepine" => rose_pine(),
-        _ => tommy(),
+        _ => murmur(),
     }
 }
 

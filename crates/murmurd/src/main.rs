@@ -7,6 +7,7 @@ mod gpu;
 mod hotkey;
 mod inject;
 mod ipc;
+mod knowledge;
 mod levels;
 mod llm;
 mod mode;

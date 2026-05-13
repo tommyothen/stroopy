@@ -10,6 +10,7 @@ pub struct Config {
     pub asr: AsrConfig,
     pub llm: LlmConfig,
     pub screen: ScreenConfig,
+    pub knowledge: KnowledgeConfig,
     pub overlay: OverlayConfig,
     pub inject: InjectConfig,
     pub ipc: IpcConfig,
@@ -102,6 +103,7 @@ fn normalize_paths(cfg: &mut Config) {
     }
     expand_home(&mut cfg.screen.detection_model_path);
     expand_home(&mut cfg.screen.recognition_model_path);
+    expand_home(&mut cfg.knowledge.vocabulary_path);
     expand_home(&mut cfg.ipc.socket_path);
 }
 
@@ -325,6 +327,33 @@ impl Default for ScreenConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct KnowledgeConfig {
+    /// Persist useful words/identifiers from successful insertions.
+    pub enabled: bool,
+    /// JSON file containing the local learned vocabulary.
+    pub vocabulary_path: PathBuf,
+    /// Maximum learned terms included in transcription context.
+    pub max_prompt_terms: usize,
+    /// Maximum vocabulary entries retained on disk.
+    pub max_entries: usize,
+    /// Minimum count before a term is eligible for prompt context.
+    pub min_count: u32,
+}
+
+impl Default for KnowledgeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            vocabulary_path: data_dir().join("knowledge/vocabulary.json"),
+            max_prompt_terms: 64,
+            max_entries: 2000,
+            min_count: 1,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OverlayConfig {
@@ -343,7 +372,7 @@ impl Default for OverlayConfig {
     fn default() -> Self {
         Self {
             style: OverlayStyle::Pulse,
-            theme: "tommy".into(),
+            theme: "murmur".into(),
             anchor: OverlayAnchor::BottomCenter,
             margin: OverlayMargin::default(),
             opacity: 0.92,

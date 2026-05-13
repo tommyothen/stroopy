@@ -95,7 +95,11 @@ impl Mode {
         }
     }
 
-    pub fn build_asr_prompt(app: &AppContext, visible_terms: Option<&str>) -> Option<String> {
+    pub fn build_asr_prompt(
+        app: &AppContext,
+        visible_terms: Option<&str>,
+        learned_terms: Option<&str>,
+    ) -> Option<String> {
         let mut parts = Vec::new();
         if !app.title.trim().is_empty() {
             parts.push(format!("Window title: {}", clean_meta(&app.title)));
@@ -105,6 +109,9 @@ impl Mode {
         }
         if let Some(terms) = visible_terms.filter(|s| !s.trim().is_empty()) {
             parts.push(format!("Visible terms: {}", clean_meta(terms)));
+        }
+        if let Some(terms) = learned_terms.filter(|s| !s.trim().is_empty()) {
+            parts.push(format!("Learned terms: {}", clean_meta(terms)));
         }
 
         if parts.is_empty() {
@@ -444,9 +451,12 @@ mod tests {
             class: "firefox".into(),
             title: "Murmur README".into(),
         };
-        let prompt = Mode::build_asr_prompt(&app, Some("Hyprland whisper.cpp")).unwrap();
+        let prompt =
+            Mode::build_asr_prompt(&app, Some("Hyprland whisper.cpp"), Some("WorkerEvent"))
+                .unwrap();
         assert!(prompt.contains("Murmur README"));
         assert!(prompt.contains("Hyprland whisper.cpp"));
+        assert!(prompt.contains("WorkerEvent"));
     }
 
     #[test]

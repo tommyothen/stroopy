@@ -58,6 +58,7 @@ use crate::{
     hotkey::HotkeyEvent,
     inject::Injector,
     ipc::IpcServer,
+    knowledge::VocabularyMemory,
     levels::{Analyzer, FFT_SIZE},
     mode::Mode,
     overlay,
@@ -73,6 +74,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
     // default Gemma desktop path is screenshot-only because OCR is brittle
     // across Wayland compositors and apps.
     let mut screen_ocr = load_screen_ocr(&cfg);
+    let mut vocabulary = VocabularyMemory::load(&cfg.knowledge);
 
     let mut injector = Injector::new(&cfg.inject);
     let (command_tx, mut command_rx) = mpsc::channel(16);
@@ -122,6 +124,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                             &mut injector,
                             &mut chime,
                             &mut screen_ocr,
+                            &mut vocabulary,
                             &ipc,
                         );
                     }
@@ -236,6 +239,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                             &mut injector,
                             &mut chime,
                             &mut screen_ocr,
+                            &mut vocabulary,
                             &ipc,
                         );
                     }
@@ -329,7 +333,12 @@ pub async fn run(mut cfg: Config) -> Result<()> {
             .text
             .as_deref()
             .map(|screen| crate::screen::whisper_bias_terms(screen, 512));
-        let asr_prompt = Mode::build_asr_prompt(&app_context, visible_terms.as_deref());
+        let learned_terms = vocabulary.prompt_terms(&app_context, visible_terms.as_deref());
+        let asr_prompt = Mode::build_asr_prompt(
+            &app_context,
+            visible_terms.as_deref(),
+            learned_terms.as_deref(),
+        );
 
         // Transcribe
         let text = match engines
@@ -423,6 +432,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 message: e.to_string(),
             });
         } else {
+            vocabulary.learn_success(&app_context, &final_text);
             ipc.emit(Event::Done {
                 text: final_text.clone(),
             });
@@ -460,6 +470,7 @@ fn reload_runtime_config(
     injector: &mut Injector,
     chime: &mut Option<ChimePlayer>,
     screen_ocr: &mut Option<Arc<ScreenOcr>>,
+    vocabulary: &mut VocabularyMemory,
     ipc: &IpcServer,
 ) {
     match config::load_or_default() {
@@ -493,6 +504,9 @@ fn reload_runtime_config(
                 || new_cfg.pipeline.screen_context != cfg.pipeline.screen_context
             {
                 *screen_ocr = load_screen_ocr(&new_cfg);
+            }
+            if new_cfg.knowledge != cfg.knowledge {
+                vocabulary.reload(&new_cfg.knowledge);
             }
 
             *cfg = new_cfg;

@@ -87,6 +87,7 @@ impl Engines {
             SpeechEngine::LlamaMtmd(llm) => {
                 let (system, user) = build_mtmd_transcription_prompt(
                     app_context,
+                    initial_prompt,
                     screen_text,
                     screen_image_png.is_some(),
                 );
@@ -226,6 +227,7 @@ async fn cleanup_with_llama(
 
 fn build_mtmd_transcription_prompt(
     app: &AppContext,
+    prompt_hints: Option<&str>,
     screen_text: Option<&str>,
     has_screen_image: bool,
 ) -> (String, String) {
@@ -266,6 +268,10 @@ fn build_mtmd_transcription_prompt(
     if let Some(screen) = screen_text.filter(|s| !s.is_empty()) {
         user.push_str("\n\nVisible text for spelling reference only:\n");
         user.push_str(screen);
+    }
+    if let Some(hints) = prompt_hints.filter(|s| !s.trim().is_empty()) {
+        user.push_str("\n\nKnown words and spellings to prefer when heard:\n");
+        user.push_str(hints);
     }
     user.push_str("\n\n<audio>");
     user.push_str(Llm::media_marker());
