@@ -4,6 +4,8 @@ namespace window
 
 const W: f32 = 540.0
 const H: f32 = 132.0
+/// Room around the panel for its shadow.
+const MARGIN: f32 = 28.0
 const EV_INPUT: u32 = 4096u32
 const FRAME_MS: u64 = 16u64
 /// How much the window fades in or out per frame.
@@ -23,14 +25,16 @@ struct App { phase: Phase = Phase.Hidden, fade: f32 = 0.0, error: str = "", imag
 struct Event { event: str, bands: Option<Vec<f32>> = Option.None, message: Option<str> = Option.None }
 
 fn draw(s: App, mut v: ui.View<Msg>) {
-    let panel = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, 1.0)), radius: 32.0, clip_children: true, opacity: s.fade
-    })
-    v.col("panel", ui.Box { h: .Fill, justify: .Center, align: .Center, style: panel }) { v =>
+    let whole = v.style(ui.Style { opacity: s.fade })
+    v.col("window", ui.Box { h: .Fill, justify: .Center, align: .Center, style: whole }) { v =>
         if s.phase == Phase.Failed {
-            v.text("error", s.error, v.style(ui.Style { pad: ui.Insets.all(24.0), color: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 1.0)) }))
+            // Darker than the glass, so the words can be read over anything.
+            let panel = v.style(ui.Style { bg: .Some(ui.Color.srgb(16u8, 17u8, 24u8, 0.82)), radius: 28.0, pad: ui.Insets.all(24.0) })
+            v.col("panel", ui.Box { justify: .Center, align: .Center, style: panel }) { v =>
+                v.text("error", s.error, v.style(ui.Style { color: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 1.0)) }))
+            }
         } else {
-            v.image("silk", ui.Size { w: W, h: H }, s.image)
+            v.image("silk", ui.Size { w: W + 2.0 * MARGIN, h: H + 2.0 * MARGIN }, s.image)
         }
     }
 }
@@ -43,16 +47,16 @@ fn on(mut _s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost, ui.WaylandHost } { run() } }
 
 fn run() -> u8 needs { std.sys.Stdio, ui.WindowHost, ui.WaylandHost } {
-    let sh = ui.Window.open_layer(W, H, "Murmur", .Dark, .OverlayHud { ignores_mouse: true }, ui.WaylandOptions {
-        bottom: .Some(48), keyboard: .None
+    let sh = ui.Window.open_layer(W + 2.0 * MARGIN, H + 2.0 * MARGIN, "Murmur", .Dark, .OverlayHud { ignores_mouse: true }, ui.WaylandOptions {
+        bottom: .Some(20), keyboard: .None
     })
     if !sh.is_open() { return 2u8 }
     defer sh.close()
     sh.set_visible(false)
     let app = App {}
     let scale = sh.ui_scale()
-    let silk = window.silk.Silk.new((W * scale).to_u64(), (H * scale).to_u64())
-    let scene = ui.Scene.open<Msg>(64, W, H)
+    let silk = window.silk.Silk.new((W * scale).to_u64(), (H * scale).to_u64(), (MARGIN * scale).to_u64(), scale)
+    let scene = ui.Scene.open<Msg>(64, W + 2.0 * MARGIN, H + 2.0 * MARGIN)
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(16, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
     let text = ui.OutlineText { advance: 8.5 }
     let .Some(wake) = sh.watch_fd(0i32, EV_INPUT) else { return 3u8 }
@@ -87,7 +91,7 @@ fn run() -> u8 needs { std.sys.Stdio, ui.WindowHost, ui.WaylandHost } {
         if !shown { continue }
 
         silk.draw(t, !(app.phase == Phase.Listening))
-        app.image = sh.replace_image(app.image, silk.pixels.view_of(), silk.w, silk.h)
+        app.image = sh.replace_image(app.image, silk.pixels.view_of(), silk.width(), silk.height())
         scene.invalidate()
         let kind = scene.step_with(app, mut sh, text, draw)
         if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut scene, kind, true) }

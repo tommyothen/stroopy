@@ -688,7 +688,9 @@ name = "murmur-core"
 version = "0.5.0"
 dependencies = [
  "anyhow",
+ "memchr",
  "serde",
+ "serde_json",
  "toml",
 ]
 

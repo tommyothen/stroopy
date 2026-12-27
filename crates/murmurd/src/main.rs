@@ -3,6 +3,7 @@ mod cleanup;
 mod engine;
 mod ipc;
 mod levels;
+mod long;
 mod paste;
 mod recorder;
 mod speech;

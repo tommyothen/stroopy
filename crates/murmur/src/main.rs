@@ -5,6 +5,8 @@ use clap::{Parser, Subcommand};
 use murmur_core::{
     config,
     ipc::{Command, Event},
+    learn,
+    vocabulary::{Learned, Vocabulary},
 };
 use std::path::PathBuf;
 use tokio::{
@@ -31,6 +33,13 @@ enum Action {
     Cancel,
     /// Print the text in a WAV file
     Transcribe { path: PathBuf },
+    /// Print the words Murmur knows, or fix some text with them
+    Words {
+        text: Option<String>,
+        /// Read your chats again first
+        #[arg(long)]
+        learn: bool,
+    },
     /// Print daemon events as JSON lines until interrupted
     Watch,
     /// Check the config file and print every setting
@@ -45,6 +54,7 @@ async fn main() -> Result<()> {
         Action::Toggle => send(Command::Toggle).await.map(drop),
         Action::Cancel => send(Command::Cancel).await.map(drop),
         Action::Transcribe { path } => transcribe(path).await,
+        Action::Words { text, learn } => words(text, learn),
         Action::Watch => watch().await,
         Action::Config => {
             println!("{:#?}", config::load()?);
@@ -91,6 +101,18 @@ async fn transcribe(path: PathBuf) -> Result<()> {
         }
     }
     bail!("murmurd stopped")
+}
+
+fn words(text: Option<String>, learn_first: bool) -> Result<()> {
+    if learn_first {
+        learn::save(&learn::learn(&learn::chat_dirs()))?;
+    }
+    let vocabulary = Vocabulary::new(&config::load()?.vocabulary, Learned::load()?);
+    match text {
+        Some(text) => println!("{}", vocabulary.fix(&text)),
+        None => vocabulary.words().for_each(|word| println!("{word}")),
+    }
+    Ok(())
 }
 
 async fn watch() -> Result<()> {

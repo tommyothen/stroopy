@@ -7,7 +7,7 @@ Local voice typing for Hyprland. Hold a key, talk, let go, and clean text lands 
 ## How it works
 
 1. `murmur start` records your microphone while you hold the key.
-2. `murmur stop` sends the audio to a speech model, then the transcript to a cleanup model.
+2. `murmur stop` sends the audio to a speech model, fixes [your words](#your-words), then sends the transcript to a cleanup model. Recordings over 30 seconds are cut at pauses first.
 3. Murmur pastes the result and puts your old clipboard back.
 
 `murmurd` does the work and runs the models with [llama.cpp](https://github.com/ggml-org/llama.cpp). The recorder window is a separate program written in [Blood](https://github.com/anomalyco/blood), so dictation carries on if it crashes. Nothing leaves your machine unless you point a model at another one.
@@ -29,6 +29,28 @@ Put these in `~/.local/share/murmur/models`:
 - ["S1-mini" by "Superwhisper"](https://huggingface.co/superwhisper/s1-mini-GGUF): `s1-mini-q4_k_m.gguf`
 
 Start `murmurd` with `murmur-window` on your `PATH`, then bind a key to `murmur start` when pressed and `murmur stop` when released. `murmur --help` lists the rest.
+
+The recorder is clear glass, which needs the compositor's blur. In Hyprland:
+
+```lua
+hl.layer_rule({ name = "murmur", match = { namespace = "^murmur$" }, blur = true, ignore_alpha = 0.18 })
+```
+
+## Your words
+
+Once a day, Murmur picks names and jargon out of your Claude Code and Codex chats, then uses them to fix what the speech model mishears: "hyper land" becomes Hyprland. It counts words you've typed in at least three chats and spells them the way the agent does. This all happens on your machine. The words are kept in `~/.local/share/murmur/vocabulary.toml`, which only you can read.
+
+`murmur words` lists them, `murmur words "some text"` shows what it would fix, and `murmur words --learn` reads your chats again now. Add your own in `config.toml`:
+
+```toml
+[vocabulary]
+learn = true
+words = ["Qwen"]
+ignore = ["MAC"]
+
+[vocabulary.replace]
+Mirma = "Murmur"
+```
 
 ## Use your own models
 
@@ -53,4 +75,4 @@ api_key_env = "EXAMPLE_API_KEY"
 
 ## Licence
 
-MIT. The models have their own licences.
+MIT. The models have their own licences. The English word lists come from SCOWL, under the terms in `crates/murmur-core/words/COPYRIGHT`.

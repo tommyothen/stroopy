@@ -27,6 +27,9 @@ pub struct Silk {
     h: u64
     /// Light per pixel, three channels, before it is turned into bytes.
     light: buf<f32>
+    /// The picture is the panel plus a margin for its shadow.
+    margin: u64
+    glass: buf<f32>
     pixels: buf<u8>
     target: [f32; 5] = [0.0; 5]
     /// Smoothed twice, so ribbons bend instead of kinking.
@@ -38,9 +41,17 @@ pub struct Silk {
     calm: f32 = 0.0
 }
 
-pub fn Silk.new(w: u64, h: u64) -> Silk {
-    Silk { w, h, light: std.buf.filled<f32>(w * h * 3u64, 0.0), pixels: std.buf.filled<u8>(w * h * 4u64, 255u8) }
+/// Sizes are in pixels. The picture is `margin` bigger than the panel on every side.
+pub fn Silk.new(w: u64, h: u64, margin: u64, scale: f32) -> Silk {
+    let all = (w + 2u64 * margin) * (h + 2u64 * margin) * 4u64
+    Silk {
+        w, h, margin, light: std.buf.filled<f32>(w * h * 3u64, 0.0),
+        glass: window.glass.paint(w, h, margin, scale), pixels: std.buf.filled<u8>(all, 0u8)
+    }
 }
+
+pub fn Silk.width(s: Silk) -> u64 { s.w + 2u64 * s.margin }
+pub fn Silk.height(s: Silk) -> u64 { s.h + 2u64 * s.margin }
 
 /// Takes one set of loudness bands, low to high, 0 to 1.
 pub fn Silk.hear(mut s: Silk, bands: [f32]) {
@@ -68,8 +79,24 @@ pub fn Silk.draw(mut s: Silk, t: f32, calm: bool) {
     }
     for i in 0u64..s.light.len() { s.light[i] = 0.0 }
     for i in 0u64..RIBBONS { ribbon(mut s, i, t) }
-    for p in 0u64..(s.w * s.h) {
-        for c in 0u64..3u64 { s.pixels[p * 4u64 + c] = (clamp01(s.light[p * 3u64 + c]) * 255.0).to_u8() }
+    let wide = s.width()
+    for y in 0u64..s.height() {
+        for x in 0u64..wide {
+            let p = (y * wide + x) * 4u64
+            let light: [f32; 3] = [0.0; 3]
+            if x >= s.margin && x < s.margin + s.w && y >= s.margin && y < s.margin + s.h {
+                let q = ((y - s.margin) * s.w + x - s.margin) * 3u64
+                for c in 0u64..3u64 { light[c] = clamp01(s.light[q + c]) }
+            }
+            // Light covers the glass as much as it is bright, so it shows on white too.
+            let over = std.num.max<f32>(light[0], std.num.max<f32>(light[1], light[2]))
+            let alpha = over + s.glass[p + 3u64] * (1.0 - over)
+            for c in 0u64..3u64 {
+                let sum = light[c] + s.glass[p + c] * (1.0 - over)
+                s.pixels[p + c] = if alpha > 0.0 { (clamp01(sum / alpha) * 255.0).to_u8() } else { 0u8 }
+            }
+            s.pixels[p + 3u64] = (clamp01(alpha) * 255.0).to_u8()
+        }
     }
 }
 

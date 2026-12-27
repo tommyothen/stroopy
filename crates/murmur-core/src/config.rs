@@ -2,13 +2,14 @@
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub speech: SpeechConfig,
     pub cleanup: CleanupConfig,
+    pub vocabulary: VocabularyConfig,
     pub ipc: IpcConfig,
     /// Recording stops by itself after this long.
     pub max_recording_secs: u64,
@@ -23,6 +24,7 @@ impl Default for Config {
         Self {
             speech: SpeechConfig::default(),
             cleanup: CleanupConfig::default(),
+            vocabulary: VocabularyConfig::default(),
             ipc: IpcConfig::default(),
             max_recording_secs: 600,
             window: "murmur-window".into(),
@@ -98,6 +100,32 @@ impl Default for CleanupConfig {
             prompt: PromptFormat::S1Mini,
             styling: Styling::SemiFormal,
             timeout_ms: 5000,
+        }
+    }
+}
+
+/// Names and jargon to spell properly.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VocabularyConfig {
+    /// Pick words out of your Claude Code and Codex chats once a day. It all
+    /// happens on this machine.
+    pub learn: bool,
+    /// Extra words, spelt the way you want them.
+    pub words: Vec<String>,
+    /// Learned words to leave out.
+    pub ignore: Vec<String>,
+    /// Exact swaps, from what gets heard to what you meant.
+    pub replace: HashMap<String, String>,
+}
+
+impl Default for VocabularyConfig {
+    fn default() -> Self {
+        Self {
+            learn: true,
+            words: Vec::new(),
+            ignore: Vec::new(),
+            replace: HashMap::new(),
         }
     }
 }

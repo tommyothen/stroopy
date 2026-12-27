@@ -1,0 +1,59 @@
+/// The clear glass behind the ribbons. The compositor blurs what is under it.
+namespace window.glass
+
+const RADIUS: f32 = 42.0
+
+/// Paints the panel and its shadow once, as colour already multiplied by alpha.
+/// The shadow stays fainter than the glass, so a blur rule can tell them apart.
+pub fn paint(w: u64, h: u64, margin: u64, scale: f32) -> buf<f32> {
+    let wide = w + 2u64 * margin
+    let high = h + 2u64 * margin
+    let out: buf<f32> = std.buf.filled<f32>(wide * high * 4u64, 0.0)
+    let half_w = w.to_f32() / 2.0
+    let half_h = h.to_f32() / 2.0
+    for y in 0u64..high {
+        for x in 0u64..wide {
+            let px = x.to_f32() + 0.5 - wide.to_f32() / 2.0
+            let py = y.to_f32() + 0.5 - high.to_f32() / 2.0
+            // How far inside the edge, in points. Negative is outside.
+            let deep = 0.0 - outside(px, py, half_w, half_h, RADIUS * scale) / scale
+            let p = (y * wide + x) * 4u64
+
+            let drop = 0.0 - outside(px, py - 5.0 * scale, half_w, half_h, RADIUS * scale) / scale
+            let shade = clamp01(1.0 + drop / 23.0)
+            let inside = clamp01(deep * scale + 0.5)
+            out[p + 3u64] = 0.13 * shade * shade * (1.0 - inside)
+            if inside == 0.0 { continue }
+
+            let down = clamp01((py + half_h) / (2.0 * half_h))
+            // Blending is linear, so a little white goes a long way.
+            // 1 where the edge faces up, -1 where it faces down.
+            let up = 0.0 - py / half_h
+            let shine = 0.018 * (1.0 - down) + 0.006
+            // A soft glow under the top edge, then the thin bright rim.
+            shine += 0.055 * clamp01(up) * std.f32.exp(0.0 - deep / 7.0)
+            let rim = clamp01(1.6 - deep)
+            shine += rim * (0.07 + 0.42 * clamp01(up) * clamp01(up) + 0.07 * clamp01(0.0 - up))
+            shine = clamp01(shine)
+            // Smoky enough for the ribbons to stand out on a white page.
+            let tint = 0.20
+            let alpha = shine + tint * (1.0 - shine)
+            out[p] = inside * (shine + 0.05 * tint * (1.0 - shine))
+            out[p + 1u64] = inside * (shine + 0.06 * tint * (1.0 - shine))
+            out[p + 2u64] = inside * (shine + 0.10 * tint * (1.0 - shine))
+            out[p + 3u64] += inside * alpha
+        }
+    }
+    out
+}
+
+/// Distance outside a rounded rectangle around 0, 0. Negative is inside.
+priv fn outside(x: f32, y: f32, half_w: f32, half_h: f32, radius: f32) -> f32 {
+    let qx = std.f32.abs(x) - half_w + radius
+    let qy = std.f32.abs(y) - half_h + radius
+    let ax = std.num.max<f32>(qx, 0.0)
+    let ay = std.num.max<f32>(qy, 0.0)
+    std.f32.sqrt(ax * ax + ay * ay) + std.num.min<f32>(std.num.max<f32>(qx, qy), 0.0) - radius
+}
+
+priv fn clamp01(v: f32) -> f32 { if v > 1.0 { 1.0 } else if v > 0.0 { v } else { 0.0 } }

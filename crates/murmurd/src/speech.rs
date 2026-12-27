@@ -4,10 +4,10 @@ use crate::{
     audio::SAMPLE_RATE,
     engine::{self, Client},
 };
-use anyhow::Result;
+use anyhow::{ensure, Result};
 use reqwest::multipart::{Form, Part};
 use serde::Deserialize;
-use std::io::Cursor;
+use std::{io::Cursor, path::Path};
 
 #[derive(Deserialize)]
 struct Transcription {
@@ -53,4 +53,17 @@ pub fn to_wav(samples: &[f32]) -> Result<Vec<u8>> {
     }
     writer.finalize()?;
     Ok(bytes.into_inner())
+}
+
+pub fn from_wav(path: &Path) -> Result<Vec<f32>> {
+    let mut reader = hound::WavReader::open(path)?;
+    let spec = reader.spec();
+    ensure!(
+        spec.sample_rate == SAMPLE_RATE as u32 && spec.channels == 1 && spec.bits_per_sample == 16,
+        "needs a 16 kHz, 16-bit mono WAV file"
+    );
+    let samples = reader.samples::<i16>();
+    Ok(samples
+        .map(|sample| sample.map(|s| f32::from(s) / f32::from(i16::MAX)))
+        .collect::<Result<_, _>>()?)
 }
