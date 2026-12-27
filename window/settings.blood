@@ -317,7 +317,8 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost, window.dust.Let
         if app.page == Page.Recorder {
             if app.replay && app.settings is .Some(now) {
                 app.replay = false
-                app.demo.play(t, now.place == "window", now.size, now.position)
+                let dots = sh.ui_scale() * (if sh.window_display() is .Some(screen) { screen.scale } else { 1.0 })
+                app.demo.play(t, now.place == "window", now.size, now.position, scene.vp().w * dots)
             }
             if app.demo.running {
                 app.demo.step(mut sh, t)

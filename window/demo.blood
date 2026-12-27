@@ -6,6 +6,10 @@ const SECS: f32 = 3.4
 /// Real sizes would look tiny or huge here.
 const SCALE: f32 = 0.72
 const MARGIN: f32 = 28.0
+/// The sentence is this many times wider than its text is tall.
+const LINE: f32 = 12.1
+/// The text size that the silk under the cursor is measured for.
+const TEXT: f32 = 32.0
 
 pub struct Demo {
     scale: f32
@@ -23,8 +27,8 @@ pub struct Demo {
 
 pub fn Demo.new(scale: f32) -> Demo { Demo { scale, silk: window.silk.Silk.bare(8u64, 8u64) } }
 
-/// Plays from the start with these settings.
-pub fn Demo.play(mut d: Demo, t: f32, in_recorder: bool, size: str, position: str) {
+/// Plays from the start with these settings, in a window `width` pixels wide.
+pub fn Demo.play(mut d: Demo, t: f32, in_recorder: bool, size: str, position: str, width: f32) {
     d.in_recorder = in_recorder
     d.size = if size == "large" { 1.7 } else if size == "medium" { 1.3 } else { 1.0 }
     d.position = position.clone()
@@ -37,12 +41,14 @@ pub fn Demo.play(mut d: Demo, t: f32, in_recorder: bool, size: str, position: st
         let k = d.size * SCALE * s
         window.silk.Silk.new((316.0 * k).to_u64(), (112.0 * k).to_u64(), (MARGIN * s).to_u64(), s)
     } else {
+        // As many pixels as it covers on screen, up to what draws smoothly.
         let (w, h) = under(d.size)
-        window.silk.Silk.trailing((w * s).to_u64(), (h * s).to_u64())
+        let k = std.num.min<f32>(width / LINE / TEXT, 1200.0 / w)
+        window.silk.Silk.trailing((w * k).to_u64(), (h * k).to_u64())
     }
 }
 
-/// Size of the silk under the cursor.
+/// Size of the silk under the cursor, at `TEXT`.
 priv fn under(size: f32) -> (f32, f32) {
     if size > 1.5 { (270.0, 44.0) } else if size > 1.1 { (235.0, 34.0) } else { (200.0, 26.0) }
 }
@@ -72,14 +78,14 @@ pub fn Demo.draw<Msg>(d: Demo, mut v: ui.View<Msg>, w: f32, h: f32, color: ui.Co
     v.stack("demo", ui.Box.fixed(w, h)) { v =>
         if d.in_recorder { panel(d, mut v, ui.Color.from_rgb(0xffffff, 1.0), w, h) }
         else {
-            let size = std.num.min<f32>(w / 12.1, h * 0.36)
+            let size = std.num.min<f32>(w / LINE, h * 0.36)
             let font = ui.Font.sized(size, face)
             let text = joined(d.words)
             let end = std.num.min<f32>(w - 5.0, v.measure_text(text, font))
             let (wide, tall) = under(d.size)
             let head = if text.is_empty() { 0.0 } else { end * std.num.min<f32>(1.0, d.reached / text.len().to_f32()) }
-            let length = std.num.min<f32>(wide * size / 32.0, head + 4.0)
-            let high = std.num.min<f32>(tall * size / 32.0, h * 0.28)
+            let length = std.num.min<f32>(wide * size / TEXT, head + 4.0)
+            let high = std.num.min<f32>(tall * size / TEXT, h * 0.28)
             v.col("sentence", ui.Box { h: .Fill, justify: .Center }) { v =>
                 v.row("line", ui.Box { h: .Fixed(size * 1.4) }) { v =>
                     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(end + 1.0, size * 0.18, size * 0.035, size), fill: color })
