@@ -1,6 +1,6 @@
-# Building on Custard
+# Building on Stroopy
 
-Custard has a Unix socket that other programs can use to start and stop dictation,
+Stroopy has a Unix socket that other programs can use to start and stop dictation,
 or to show what it's doing. It speaks JSON, one object per line, both ways.
 
 ## Where it is
@@ -37,12 +37,12 @@ for line in murmur.makefile():
 
 ## Events
 
-The first line is always `hello`. The second is what Custard is doing now, so you
+The first line is always `hello`. The second is what Stroopy is doing now, so you
 never need to ask.
 
 | Event | Topic | Meaning |
 | --- | --- | --- |
-| `{"event":"hello","protocol":1,"app":"Custard","version":"0.5.0"}` | always | Who you're talking to |
+| `{"event":"hello","protocol":1,"app":"Stroopy","version":"0.5.0"}` | always | Who you're talking to |
 | `{"event":"recording","ms":0}` | `state` | Listening, and for how long so far |
 | `{"event":"muted","on":true}` | `state` | The microphone is muted, or no longer is. It's still listening, in case that changes |
 | `{"event":"processing"}` | `state` | Transcribing and tidying up |
@@ -86,13 +86,13 @@ A line that isn't a command gets you an `error`. Commands have no other reply.
 
 ## What's private
 
-What you say never goes to other programs that are listening in. Only Custard's
+What you say never goes to other programs that are listening in. Only Stroopy's
 own recorder window gets it, and whoever sent the `transcribe` or `recover`.
 
 Any program running as you can use this socket, so any of them can start
 dictation, transcribe a file or recover a recording. That's no more than they can
 already do, since they can also open your microphone. Every use of the microphone
-shows up on your desktop as Custard.
+shows up on your desktop as Stroopy.
 
 ## What may change
 

@@ -253,7 +253,7 @@ priv fn fonts(mut sh: ui.Window, mut app: App) needs { ui.WindowHost, std.sys.Fs
 }
 
 fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost, window.dust.Letters } {
-    let sh = ui.Window.open(900.0, 640.0, "Murmur", .Dark, .Standard { min_w_pt: 480.0, min_h_pt: 360.0 })
+    let sh = ui.Window.open(900.0, 640.0, "Stroopy", .Dark, .Standard { min_w_pt: 480.0, min_h_pt: 360.0 })
     if !sh.is_open() { return 2u8 }
     defer sh.close()
     let scale = std.num.max<f32>(1.0, sh.ui_scale())

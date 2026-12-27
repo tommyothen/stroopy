@@ -71,7 +71,7 @@ runCommand "murmur-${version}" {
   cat > "$out/share/applications/murmur.desktop" <<EOF
   [Desktop Entry]
   Type=Application
-  Name=Custard
+  Name=Stroopy
   Exec=$out/bin/murmur settings
   Icon=$out/share/icons/hicolor/scalable/apps/murmur.svg
   Categories=Utility;
