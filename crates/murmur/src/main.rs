@@ -1,6 +1,9 @@
 //! `murmur start` and `murmur stop` are what the push-to-talk key runs.
 
+mod notes;
 mod settings;
+mod theme;
+mod title;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
@@ -46,7 +49,7 @@ enum Action {
         #[arg(long)]
         learn: bool,
     },
-    /// Open the settings window
+    /// Open the window with your notes and settings
     Settings,
     /// Print daemon events as JSON lines, without what you say
     Watch {

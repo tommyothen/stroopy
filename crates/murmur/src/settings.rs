@@ -1,15 +1,20 @@
-//! `murmur settings`: opens the settings window and keeps the config file in step.
+//! `murmur settings`: opens the window with your notes and settings, and keeps
+//! your notes and the config file in step with it.
 //!
-//! The window only draws. It gets a `State` as a JSON line whenever something
-//! changes, and sends back one `Change` per click.
+//! The window only draws. It gets a `News` as a JSON line whenever something
+//! changes, and sends back one `Change` per click or edit.
 
-use crate::connect;
-use anyhow::{Context, Result};
+use crate::{
+    connect,
+    notes::{Notes, Shown},
+    theme::Theme,
+};
+use anyhow::{bail, Context, Result};
 use murmur_core::{
     config::{
         self, models_dir, Config, Engine, Place, Position, Size, SoundText, VocabularyConfig,
     },
-    ipc::{Command, Event},
+    ipc::{Command, Event, Topic},
     vocabulary::{key, Learned},
     NAME,
 };
@@ -20,10 +25,39 @@ use std::{
     process::Stdio,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process,
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
+    net::UnixStream,
+    process::{self, ChildStdin},
+    signal::unix::{signal, SignalKind},
+    sync::mpsc,
+    time::{sleep, timeout, Duration},
 };
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table};
+
+/// One line to the window.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum News {
+    Settings(Box<State>),
+    Theme {
+        dark: bool,
+    },
+    /// All of them, once.
+    Notes {
+        notes: Vec<Shown>,
+    },
+    Note(Shown),
+    /// Whether the disk is taking them.
+    Saved {
+        ok: bool,
+    },
+    State {
+        now: &'static str,
+    },
+    Levels {
+        bands: Vec<f32>,
+    },
+}
 
 #[derive(Serialize)]
 struct State {
@@ -76,9 +110,26 @@ enum Change {
     Look { on: bool },
     Spot { on: bool },
     Write { to: SoundText },
+    Note { id: u64, to: String },
+    Title { id: u64, to: String },
+    Delete { id: u64 },
+    Restore { id: u64 },
+    Copy { to: String },
+    Talk { on: bool },
 }
 
 pub async fn run() -> Result<()> {
+    let (saved, mut saves) = mpsc::unbounded_channel();
+    let Some(mut notes) = Notes::open(saved)? else {
+        bail!("it's already open");
+    };
+    let outcome = show(&mut notes, &mut saves).await;
+    // The window has gone, but this stays until every note is on disk.
+    notes.close();
+    outcome
+}
+
+async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> Result<()> {
     let program = config::load()?.settings;
     let mut window = process::Command::new(&program)
         .stdin(Stdio::piped())
@@ -89,60 +140,176 @@ pub async fn run() -> Result<()> {
     let mut to_window = window.stdin.take().context("no way to reach the window")?;
     let from_window = window.stdout.take().context("no way to hear the window")?;
     let mut changes = BufReader::new(from_window).lines();
-
-    // The settings still work while the daemon is stopped.
-    let mut daemon = connect().await.ok().map(BufReader::new);
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut theme = Theme::watch().await;
+    // Everything still works while the daemon is stopped.
+    let mut daemon = daemon().await;
     let mut speed = (0, 0);
     // Your words, newest first. Ones switched off stay on show, so you can undo it.
     let mut mine = config::load()?.vocabulary.words;
     mine.reverse();
-    let mut line = String::new();
+
+    // Your notes stay open even if the config file has a mistake in it.
+    let settings = |mine: &[String], speed| {
+        let state = || anyhow::Ok(state(&config::load()?, &Learned::load()?, mine, speed));
+        let state = state().inspect_err(complain).ok()?;
+        Some(News::Settings(Box::new(state)))
+    };
+    tell(&mut to_window, News::Theme { dark: theme.dark }).await;
+    if let Some(news) = settings(&mine, speed) {
+        tell(&mut to_window, news).await;
+    }
+    tell(&mut to_window, News::Notes { notes: notes.all() }).await;
     loop {
-        let state = state(&config::load()?, &Learned::load()?, &mine, speed);
-        let mut json = serde_json::to_vec(&state)?;
-        json.push(b'\n');
-        if to_window.write_all(&json).await.is_err() {
-            return Ok(());
-        }
-        // Wait for something that changes what the window shows.
-        loop {
-            line.clear();
-            let heard = async {
-                match &mut daemon {
-                    Some(daemon) => daemon.read_line(&mut line).await,
-                    None => std::future::pending().await,
-                }
-            };
-            tokio::select! {
-                change = changes.next_line() => {
-                    let Some(change) = change? else { return Ok(()) };
-                    let change = serde_json::from_str(&change)?;
-                    if let Change::Word { to, on: true } = &change {
-                        if !mine.contains(to) {
-                            mine.insert(0, to.clone());
+        let news = tokio::select! {
+            change = changes.next_line() => {
+                let Some(change) = change? else { return Ok(()) };
+                let change = match serde_json::from_str(&change) {
+                    Ok(change) => change,
+                    Err(error) => {
+                        complain(&error.into());
+                        continue;
+                    }
+                };
+                if let Some(id) = change_note(notes, &change) {
+                    notes.shown(id).map(News::Note)
+                } else {
+                    match change {
+                        Change::Copy { to } => {
+                            copy(&to).await;
+                            None
                         }
-                    }
-                    edit_file(&change)?;
-                    if let Some(daemon) = &mut daemon {
-                        let mut reload = serde_json::to_vec(&Command::Reload)?;
-                        reload.push(b'\n');
-                        let _ = daemon.get_mut().write_all(&reload).await;
-                    }
-                    if matches!(change, Change::Speech { .. } | Change::Cleanup { .. }) {
-                        speed = (0, 0);
-                    }
-                    break;
-                }
-                read = heard => {
-                    if !matches!(read, Ok(n) if n > 0) {
-                        daemon = None;
-                    } else if let Ok(Event::Speed { speech_ms, cleanup_ms }) = serde_json::from_str(&line) {
-                        speed = (speech_ms, cleanup_ms);
-                        break;
+                        Change::Talk { on } => {
+                            let command = if on { Command::Start } else { Command::Stop };
+                            ask(&mut daemon, &command).await;
+                            None
+                        }
+                        change => {
+                            if let Change::Word { to, on: true } = &change {
+                                if !mine.contains(to) {
+                                    mine.insert(0, to.clone());
+                                }
+                            }
+                            if let Err(error) = edit_file(&change) {
+                                complain(&error);
+                            }
+                            ask(&mut daemon, &Command::Reload).await;
+                            if matches!(change, Change::Speech { .. } | Change::Cleanup { .. }) {
+                                speed = (0, 0);
+                            }
+                            settings(&mine, speed)
+                        }
                     }
                 }
             }
+            Some(ok) = saves.recv() => Some(News::Saved { ok }),
+            Some(dark) = theme.changed() => Some(News::Theme { dark }),
+            event = hear(&mut daemon) => match event {
+                Some(Event::Speed { speech_ms, cleanup_ms }) => {
+                    speed = (speech_ms, cleanup_ms);
+                    settings(&mine, speed)
+                }
+                Some(Event::Levels { bands }) => Some(News::Levels { bands }),
+                Some(Event::Recording { .. }) => Some(News::State { now: "recording" }),
+                Some(Event::Processing) => Some(News::State { now: "processing" }),
+                Some(Event::Idle) => Some(News::State { now: "idle" }),
+                Some(_) => None,
+                None => {
+                    daemon = None;
+                    Some(News::State { now: "idle" })
+                }
+            },
+            // Only while it's stopped, such as during a restart.
+            () = sleep(Duration::from_secs(2)), if daemon.is_none() => {
+                daemon = self::daemon().await;
+                None
+            }
+            _ = terminate.recv() => break,
+        };
+        if let Some(news) = news {
+            tell(&mut to_window, news).await;
         }
+    }
+    // The window leaves once it can't hear anything, after its last edits.
+    drop(to_window);
+    let last = async {
+        while let Ok(Some(change)) = changes.next_line().await {
+            if let Ok(change) = serde_json::from_str(&change) {
+                change_note(notes, &change);
+            }
+        }
+    };
+    let _ = timeout(Duration::from_secs(2), last).await;
+    Ok(())
+}
+
+fn complain(error: &anyhow::Error) {
+    eprintln!("{error:#}");
+}
+
+/// The note it changed, or None if it was about something else.
+fn change_note(notes: &mut Notes, change: &Change) -> Option<u64> {
+    let id = match change {
+        Change::Note { id, .. }
+        | Change::Title { id, .. }
+        | Change::Delete { id }
+        | Change::Restore { id } => *id,
+        _ => return None,
+    };
+    match change {
+        Change::Note { to, .. } => notes.write(id, to.clone()),
+        Change::Title { to, .. } => notes.name(id, to.clone()),
+        Change::Delete { .. } => notes.delete(id),
+        _ => notes.restore(id),
+    }
+    Some(id)
+}
+
+type Daemon = Option<Lines<BufReader<UnixStream>>>;
+
+async fn daemon() -> Daemon {
+    let mut daemon = connect()
+        .await
+        .ok()
+        .map(|daemon| BufReader::new(daemon).lines());
+    let to = vec![Topic::State, Topic::Speed, Topic::Levels];
+    ask(&mut daemon, &Command::Subscribe { to }).await;
+    daemon
+}
+
+async fn ask(daemon: &mut Daemon, command: &Command) {
+    if let Some(daemon) = daemon {
+        let mut line = serde_json::to_vec(command).expect("commands are plain data");
+        line.push(b'\n');
+        // If it has gone, `hear` finds out.
+        let _ = daemon.get_mut().get_mut().write_all(&line).await;
+    }
+}
+
+/// None if it has gone.
+async fn hear(daemon: &mut Daemon) -> Option<Event> {
+    match daemon {
+        Some(daemon) => {
+            let line = daemon.next_line().await.ok()??;
+            Some(serde_json::from_str(&line).unwrap_or(Event::Unknown))
+        }
+        None => std::future::pending().await,
+    }
+}
+
+/// If the window has gone, its closed end shows up when reading from it.
+async fn tell(window: &mut ChildStdin, news: News) {
+    let mut line = serde_json::to_vec(&news).expect("news is plain data");
+    line.push(b'\n');
+    let _ = window.write_all(&line).await;
+}
+
+async fn copy(text: &str) {
+    let copy = process::Command::new("wl-copy")
+        .stdin(Stdio::piped())
+        .spawn();
+    if let Some(mut input) = copy.ok().and_then(|mut copy| copy.stdin.take()) {
+        let _ = input.write_all(text.as_bytes()).await;
     }
 }
 
@@ -297,6 +464,12 @@ fn edit(raw: &str, change: &Change) -> Result<String> {
             );
             set(&mut file, "speech", "engine", engine)?;
         }
+        Change::Note { .. }
+        | Change::Title { .. }
+        | Change::Delete { .. }
+        | Change::Restore { .. }
+        | Change::Copy { .. }
+        | Change::Talk { .. } => {}
         Change::Word { to, on } => {
             let learned = Learned::load()?.words;
             edit_word(&mut file, to, *on, &learned)?;
