@@ -4,7 +4,7 @@ fn panel(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
     v.style(ui.Style { bg: .Some(p.paper), border: .Some(p.line), border_w: 1.0, radius: 16.0 })
 }
 
-fn toggle(mut v: ui.View<Msg>, key: str, on: bool, p: Palette, enabled: bool = true) {
+priv fn toggle(mut v: ui.View<Msg>, key: str, on: bool, p: Palette, enabled: bool = true) {
     let track = v.style(ui.Style { radius: 11.0, bg: .Some(if on { p.accent } else { p.quiet }) })
     v.row(key, ui.Box { w: .Fixed(36.0), h: .Fixed(21.0), style: track, align: .Center,
         pad: ui.Insets.xy(3.0, 0.0), justify: if on { .End } else { .Start } }) { v =>
@@ -139,8 +139,14 @@ fn words(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32) {
                 v.spacer("push", .Fill, .Fixed(1.0))
                 if now.can_look { toggle(mut v, "look", now.look, p) }
             }
-            let help = if now.can_look { "Reads the window you’re dictating into, only on this computer. It can get words wrong, and might not skip every private value." } else { "Needs its own model. See the README for setup." }
-            v.text_box("help", help, .Fill, .Fixed(if small { 82.0 } else { 56.0 }), label(mut v, 15.0, REG, p.quiet))
+            let small_text = label(mut v, 15.0, REG, p.quiet)
+            if now.can_look {
+                let warning = "Your desktop may say your screen is being shared because ${now.name} takes one picture of the window you’re talking into."
+                v.text_box("sharing", warning, .Fill, .Fixed(if small { 70.0 } else { 48.0 }), small_text)
+                v.text_box("privacy", "The picture stays on this computer. ${now.name} can get words wrong and might not skip every private value.", .Fill, .Fixed(if small { 70.0 } else { 48.0 }), small_text)
+            } else {
+                v.text("missing", "Needs its own model. See the README for setup.", small_text)
+            }
         }
     }
 }
