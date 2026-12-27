@@ -1,5 +1,6 @@
 {
   stdenvNoCC, stdenv, lib, fetchurl, fetchFromGitHub, clang, patchelf, pkg-config,
+  wayland-scanner, wayland-protocols,
   callPackage, wayland, libxkbcommon, libxcb, harfbuzz, fontconfig, freetype,
 }:
 
@@ -23,8 +24,8 @@ stdenvNoCC.mkDerivation {
   version = (lib.importTOML ../Cargo.toml).workspace.package.version;
   src = lib.fileset.toSource { root = ../.; fileset = ../window; };
 
-  nativeBuildInputs = [ clang patchelf pkg-config ];
-  buildInputs = [ wayland libxkbcommon libxcb harfbuzz fontconfig freetype ];
+  nativeBuildInputs = [ clang patchelf pkg-config wayland-scanner ];
+  buildInputs = [ wayland wayland-protocols libxkbcommon libxcb harfbuzz fontconfig freetype ];
 
   buildPhase = ''
     runHook preBuild
@@ -37,6 +38,7 @@ stdenvNoCC.mkDerivation {
     # Populate build.sh's cache so it never invokes git or curl.
     mkdir -p target/window/ws/pkg
     cp -r ${ui}/pkg/{abi,color,gpu,motion,verify,ui} target/window/ws/pkg/
+    chmod -R u+w target/window/ws/pkg
     substituteInPlace window/build.sh \
       --replace-fail '$work/wgpu/lib' '${wgpu}/lib' \
       --replace-fail '$work/wgpu/include' '${lib.getDev wgpu}/include'
@@ -48,6 +50,8 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm755 target/release/murmur-* -t "$out/bin"
+    # The settings window looks for them next to itself.
+    install -Dm644 target/release/Onest-*.ttf -t "$out/bin"
     runHook postInstall
   '';
 }

@@ -1,6 +1,6 @@
 {
   lib, callPackage, rustPlatform, runCommand, makeWrapper,
-  mesa, pipewire, wtype, wl-clipboard, grim, tesseract,
+  mesa, pipewire, wtype, wl-clipboard, grim, tesseract, glib,
 }:
 
 let
@@ -46,7 +46,7 @@ runCommand "murmur-${version}" {
     echo "if [[ \$1 == --help || \$1 == -h ]]; then echo 'Usage: $1'; exit 0; fi"
   }
 
-  makeWrapper ${rust}/bin/murmur "$out/bin/murmur" --prefix PATH : "$out/bin"
+  makeWrapper ${rust}/bin/murmur "$out/bin/murmur" --prefix PATH : "$out/bin:${lib.makeBinPath [ glib wl-clipboard ]}"
   makeWrapper ${rust}/bin/murmurd "$out/bin/murmurd" \
     --prefix PATH : "$out/bin:${tools}" "''${gpu[@]}" \
     --run "$(usageGuard 'murmurd')"
@@ -62,9 +62,9 @@ runCommand "murmur-${version}" {
   cat > "$out/share/applications/murmur.desktop" <<EOF
   [Desktop Entry]
   Type=Application
-  Name=Custard Settings
+  Name=Custard
   Exec=$out/bin/murmur settings
   Icon=$out/share/icons/hicolor/scalable/apps/murmur.svg
-  Categories=Settings;
+  Categories=Utility;
   EOF
 ''

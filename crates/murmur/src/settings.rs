@@ -142,12 +142,13 @@ async fn show_open_window() -> bool {
         let output = process::Command::new("hyprctl").args(args).output().await;
         output.ok().map(|output| output.stdout)
     }
-    // The window doesn't name itself, but only ours are started by `murmur`.
+    // Only ours is started by another copy of this program.
+    let me = std::fs::read_to_string("/proc/self/comm").unwrap_or_default();
     let ours = |client: &Client| {
         let stat = std::fs::read_to_string(format!("/proc/{}/stat", client.pid)).ok()?;
         let parent = stat.rsplit_once(") ")?.1.split(' ').nth(1)?.to_owned();
         let name = std::fs::read_to_string(format!("/proc/{parent}/comm")).ok()?;
-        Some(name.trim() == "murmur")
+        Some(name == me)
     };
     let clients = hyprctl(["clients", "-j"]).await.unwrap_or_default();
     let clients: Vec<Client> = serde_json::from_slice(&clients).unwrap_or_default();
