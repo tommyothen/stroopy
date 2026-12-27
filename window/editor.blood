@@ -14,6 +14,8 @@ struct Note {
     title: ui.TextField = ui.TextField {}
     manual: bool = false
     editing_title: bool = false
+    /// From the first words, for when you clear your own.
+    automatic: str = ""
     doc: ui.doc.Document = ui.doc.Document.new("", ui.doc.HistoryLimit {})
     sel: ui.doc.Selection = ui.doc.Selection {}
     marked: str = ""
@@ -129,7 +131,7 @@ fn Note.key(mut n: Note, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let ctrl = mods.ctrl || mods.cmd
     if ctrl && key is .Char { ch } && ch < 128 {
         let c = std.text.ascii_lower(ch.to_u8())
-        if c == 'a' { n.sel = ui.doc.Selection { caret: n.doc.len() } }
+        if c == 'a' && n.marked.is_empty() { n.sel = ui.doc.Selection { caret: n.doc.len() } }
         if c == 'z' { return n.edit(if mods.shift { .Redo } else { .Undo }) }
         if c == 'y' { return n.edit(.Redo) }
         if c == 'x' { return n.put("") }
@@ -137,6 +139,8 @@ fn Note.key(mut n: Note, key: ui.KeyIn, mods: ui.Mods) -> bool {
     }
     if key is .Enter { return n.put("\n") }
     if key is .Space { return n.put(" ") }
+    // The lines include words still being spoken, which the note doesn't have yet.
+    if !n.marked.is_empty() && !(key is .Backspace || key is .Delete) { return false }
     let at = k
     if key is .Left || key is .Backspace {
         if k > 0 { at = std.text.prev_grapheme(n.doc.text(), k) }

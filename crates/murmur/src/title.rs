@@ -39,6 +39,12 @@ pub fn from_text(text: &str) -> String {
             break;
         }
         if title.len() == MOST {
+            // Cut mid-sentence, so stop before "and" if enough comes first.
+            if let Some(joint) = title.iter().rposition(|word| plain(word) == "and") {
+                if joint > 2 {
+                    title.truncate(joint);
+                }
+            }
             while title.len() > 2 && HANGING.contains(&&plain(title[title.len() - 1])[..]) {
                 title.pop();
             }
@@ -69,7 +75,15 @@ mod tests {
             ("Um, so, okay, right, um, uh, er.", ""),
             (
                 "Get the early train and walk round the headland.",
-                "Get the early train and walk",
+                "Get the early train",
+            ),
+            (
+                "Please open captureview.swift and then tell me what is left.",
+                "Please open captureview.swift",
+            ),
+            (
+                "Fish and chips for tea on Friday, my treat.",
+                "Fish and chips for tea",
             ),
             (
                 "Oat milk, pears, kitchen roll, a lemon and bread.",

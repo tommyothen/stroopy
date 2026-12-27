@@ -77,12 +77,25 @@ fn App.changed(mut s: App, i: u64) {
     s.reveal = true
 }
 
+/// Clearing your own title brings the automatic one back, once you're done there.
+fn Note.untitle(mut n: Note) {
+    if !n.manual && n.title.value != n.automatic { n.title.set(n.automatic) }
+}
+
+fn App.titled(mut s: App) {
+    for n in mut s.notes {
+        if !n.editing_title { continue }
+        n.editing_title = false
+        n.untitle()
+    }
+}
+
 fn App.input(mut s: App, i: u64, move e: ui.InputEvent) {
     let changed = false
     match move e.kind {
         .Down { .. } => {
             s.writing = true
-            s.notes[i].editing_title = false
+            s.titled()
             s.active = i
             s.dragging = true
             s.notes[i].point(e.x, e.y, e.mods.shift)
@@ -90,6 +103,7 @@ fn App.input(mut s: App, i: u64, move e: ui.InputEvent) {
         .Move => { if s.dragging { s.notes[i].point(e.x, e.y, true) } }
         .Up { .. } | .Cancel => { s.dragging = false }
         .Focus => {
+            s.titled()
             s.active = i
             s.writing = true
         }
@@ -163,6 +177,8 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Copy(i) => s.outbox.push(Change { change: "copy", to: s.notes[i].doc.to_str() })
         .Delete(i) => {
             s.notes[i].deleted = true
+            s.notes[i].marked = ""
+            s.notes[i].width = 0.0
             s.removed = .Some(i)
             s.outbox.push(Change { change: "delete", id: s.notes[i].id })
             if i == s.active {

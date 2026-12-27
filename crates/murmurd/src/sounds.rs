@@ -182,6 +182,11 @@ impl Sounds {
         Ok(())
     }
 
+    /// Live spotting can carry on for a moment after you stop.
+    pub fn in_use(&self) -> bool {
+        self.helper.try_lock().is_err()
+    }
+
     /// Frees the model's memory. The next dictation loads it again.
     pub async fn unload(&self) {
         *self.helper.lock().await = None;

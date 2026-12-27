@@ -22,7 +22,7 @@ use crate::{
     transcriber::Transcriber,
     window,
     words::Words,
-    worker::{self, Job},
+    worker::{self, Busy, Job},
 };
 use anyhow::{anyhow, Context, Result};
 use murmur_core::{
@@ -71,7 +71,9 @@ struct Models {
     transcriber: Arc<Transcriber>,
     cleanup: Arc<Client>,
     sounds: Arc<Sounds>,
-    jobs: mpsc::UnboundedSender<Job>,
+    jobs: mpsc::UnboundedSender<(Job, Busy)>,
+    /// Everything using or loading the models holds a copy.
+    busy: Busy,
 }
 
 impl Models {
@@ -102,7 +104,17 @@ impl Models {
             cleanup,
             sounds,
             jobs,
+            busy: Busy::default(),
         })
+    }
+
+    fn give(&self, job: Job) -> Result<()> {
+        Ok(self.jobs.send((job, Arc::clone(&self.busy)))?)
+    }
+
+    /// Unloading now would cut something off, or have to wait for it.
+    fn in_use(&self) -> bool {
+        Arc::strong_count(&self.busy) > 1 || self.sounds.in_use()
     }
 
     /// Loads whatever isn't loaded, without making you wait. Anything that fails
@@ -110,7 +122,9 @@ impl Models {
     fn wake(&self, tidy: bool) {
         let transcriber = Arc::clone(&self.transcriber);
         let (cleanup, sounds) = (Arc::clone(&self.cleanup), Arc::clone(&self.sounds));
+        let busy = Arc::clone(&self.busy);
         tokio::spawn(async move {
+            let _busy = busy;
             // One at a time in the order they're needed, as they'd slow each other
             // down and words should show up as soon as they can.
             let _ = transcriber.speech.warm_up().await;
@@ -271,7 +285,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 continue;
             }
             () = until(unload_at), if take.is_none() => {
-                if ipc.is_processing() {
+                if models.in_use() {
                     unload_at = after(&cfg);
                     continue;
                 }
@@ -374,7 +388,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                         let kept = Kept::save(&samples)
                             .inspect_err(|error| ipc.error(error))
                             .ok();
-                        models.jobs.send(Job::Dictation {
+                        models.give(Job::Dictation {
                             samples,
                             edit,
                             screen,
@@ -414,13 +428,13 @@ pub async fn run(mut cfg: Config) -> Result<()> {
             (Command::Transcribe { path }, running) => {
                 take = running;
                 if let Some(reply) = reply {
-                    models.jobs.send(Job::File(path, reply))?;
+                    models.give(Job::File(path, reply))?;
                 }
             }
             (Command::Recover, running) => {
                 take = running;
                 if let Some(reply) = reply {
-                    models.jobs.send(Job::Recover(reply))?;
+                    models.give(Job::Recover(reply))?;
                 }
             }
             (Command::Reload, running) => {

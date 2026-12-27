@@ -27,6 +27,9 @@ use std::{
 };
 use tokio::sync::mpsc;
 
+/// Held by a job until it's done, so the models it needs stay loaded.
+pub type Busy = Arc<()>;
+
 pub enum Job {
     Dictation {
         /// 16 kHz mono.
@@ -62,7 +65,7 @@ pub async fn spawn(
     cleanup: Arc<Client>,
     sounds: Arc<Sounds>,
     textbox: Option<TextBox>,
-) -> Result<mpsc::UnboundedSender<Job>> {
+) -> Result<mpsc::UnboundedSender<(Job, Busy)>> {
     let worker = Worker {
         transcriber,
         sounds,
@@ -84,7 +87,7 @@ pub async fn spawn(
 
     let (tx, mut jobs) = mpsc::unbounded_channel();
     tokio::spawn(async move {
-        while let Some(job) = jobs.recv().await {
+        while let Some((job, _busy)) = jobs.recv().await {
             worker.ipc.set_processing(true);
             worker.run(job).await;
             worker.ipc.set_processing(false);

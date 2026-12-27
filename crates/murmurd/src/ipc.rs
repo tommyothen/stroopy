@@ -116,10 +116,6 @@ impl IpcServer {
         self.update(|state| state.processing = on);
     }
 
-    pub fn is_processing(&self) -> bool {
-        self.state.borrow().processing
-    }
-
     /// Goes straight from recording to processing, with no idle moment between.
     pub fn hand_over(&self) {
         self.update(|state| {

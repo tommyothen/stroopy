@@ -25,3 +25,30 @@ test "a split notebook, composition over a selection and two commits" {
     app.input(1, event(.Text { text: "Next\nnote" }))
     assert app.outbox[2].id == 10 && app.outbox[2].to == "Next\nnote"
 }
+
+test "moving about while words are still being spoken" {
+    let app = App { demo: window.demo.Demo.new(1.0) }
+    app.notes.push(Note { id: 1, doc: ui.doc.Document.new("Hi", ui.doc.HistoryLimit {}) })
+    app.input(0, event(.Composing { text: " hello world", caret: 12 }))
+    // As the page lays it out, with the spoken words in the line.
+    app.notes[0].lines.push(Line { start: 0, end: 14 })
+    app.notes[0].width = 500.0
+    app.notes[0].select(2, false)
+    let _ = app.notes[0].key(.End, ui.Mods {})
+    let _ = app.notes[0].key(.Left, ui.Mods {})
+    let _ = app.notes[0].key(.Char { ch: 97 }, ui.Mods { ctrl: true })
+    assert app.notes[0].display() == "Hi hello world"
+    app.input(0, event(.Text { text: " hello world" }))
+    assert app.notes[0].doc.text() == "Hi hello world"
+}
+
+test "clearing a title waits until you leave it" {
+    let app = App { demo: window.demo.Demo.new(1.0) }
+    app.notes.push(Note { id: 1, editing_title: true })
+    let input = std.bytes.Bytes.new()
+    input.push_str("{\"kind\":\"note\",\"id\":1,\"title\":\"Ring the garage\",\"when\":\"09:00\"}\n")
+    assert read_lines(mut input, 0, mut app)
+    assert app.notes[0].title.value.is_empty()
+    app.input(0, event(.Focus))
+    assert app.notes[0].title.value == "Ring the garage"
+}

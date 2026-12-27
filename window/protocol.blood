@@ -62,7 +62,8 @@ fn receive(mut s: App, line: [u8]) -> bool fails { std.json.Bad } {
             for n in mut s.notes {
                 if n.id != item.id { continue }
                 n.when = item.when.clone()
-                if !n.manual && n.title.value != item.title { n.title.set(item.title) }
+                n.automatic = item.title.clone()
+                if !n.editing_title { n.untitle() }
             }
         }
         "saved" => { s.saved = std.json.decode_bytes<Saved>(line)?.ok }

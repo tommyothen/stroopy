@@ -110,6 +110,11 @@ impl Notes {
     }
 
     pub fn write(&mut self, id: u64, text: String) {
+        // The last words of a dictation can land just after you delete it.
+        if let Some(note) = self.deleted.get_mut(&id) {
+            note.text = text;
+            return;
+        }
         let note = self.notes.entry(id).or_insert_with(|| Note {
             made: now(),
             ..Note::default()
@@ -291,6 +296,7 @@ mod tests {
         notes.write(2, "two".into());
         notes.write(3, "three".into());
         notes.delete(2);
+        notes.write(2, "too late".into());
         notes.delete(3);
         notes.restore(3);
         notes.close();
