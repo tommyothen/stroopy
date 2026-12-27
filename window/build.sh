@@ -47,6 +47,7 @@ fi
 rm -rf "$work/ws/window"
 mkdir "$work/ws/window"
 cp "$here"/*.blood "$work/ws/window/"
+cp "$here"/Onest-*.ttf "$here"/OFL.txt "$root/target/release/"
 cat > "$work/ws/workspace.blood" <<'END'
 Workspace { members: ["window", "pkg/abi", "pkg/color", "pkg/gpu", "pkg/motion", "pkg/verify", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens"] }
 END
