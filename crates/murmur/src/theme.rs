@@ -23,18 +23,24 @@ pub struct Theme {
 impl Theme {
     pub async fn watch() -> Self {
         // Listens first, so a change in between isn't missed.
-        let changes = Command::new("gdbus")
+        let mut monitor = Command::new("gdbus");
+        monitor
             .arg("monitor")
             .args(DESKTOP)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .ok()
-            .and_then(|mut child| {
-                let lines = BufReader::new(child.stdout.take()?).lines();
-                Some((child, lines))
+            .kill_on_drop(true);
+        // kill_on_drop doesn't run if we're killed ourselves.
+        unsafe {
+            monitor.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
             });
+        }
+        let changes = monitor.spawn().ok().and_then(|mut child| {
+            let lines = BufReader::new(child.stdout.take()?).lines();
+            Some((child, lines))
+        });
         let now = Command::new("gdbus")
             .arg("call")
             .args(DESKTOP)
