@@ -58,6 +58,8 @@ runCommand "murmur-${version}" {
     --run "$(usageGuard 'murmur-settings < settings.jsonl')"
 
   install -Dm644 ${../assets/logo.svg} "$out/share/icons/hicolor/scalable/apps/murmur.svg"
+  install -Dm644 ${../LICENSE} "$out/share/licenses/murmur/LICENSE"
+  install -Dm644 ${../THIRD-PARTY-NOTICES} "$out/share/licenses/murmur/THIRD-PARTY-NOTICES"
   mkdir -p "$out/share/applications"
   cat > "$out/share/applications/murmur.desktop" <<EOF
   [Desktop Entry]

@@ -413,4 +413,6 @@ pipeline without pasting. Daemon logs record timings only, never what was said.
 
 ## Licence
 
-MIT.
+[MIT](LICENSE). The libraries, fonts and word lists that ship with it keep their own
+licences, all in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES). Run `python3 scripts/notices.py`
+after changing a dependency.
