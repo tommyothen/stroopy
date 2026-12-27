@@ -16,7 +16,11 @@ use murmur_core::{
     vocabulary::is_common,
     COMMAND,
 };
-use std::{process::Stdio, sync::Mutex, time::Duration};
+use std::{
+    process::Stdio,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdin, ChildStdout, Command},
@@ -24,6 +28,8 @@ use tokio::{
 
 /// Cleanup deletes `[kablow]`, but keeps this. It is swapped back afterwards.
 const STAND_IN: &str = "Kablow";
+/// Shows where a sound will go while you're still talking.
+const PLACEHOLDER: &str = "[\u{2026}]";
 /// Ordinary words that are also noises, so hearing one isn't a wrong guess.
 const NOISES: [&str; 24] = [
     "bam", "bang", "beep", "bing", "bong", "bonk", "boo", "boom", "buzz", "clang", "clap", "click",
@@ -227,6 +233,23 @@ impl Sounds {
         Ok(heard)
     }
 
+    /// Where the sounds are in what you've said lately.
+    pub async fn spot_live(self: &Arc<Self>, samples: Vec<f32>) -> Vec<(usize, usize)> {
+        let cfg = self.cfg.lock().unwrap().clone();
+        let sounds = Arc::clone(self);
+        // Live words can stop at any moment. On its own, this still gets to finish
+        // and hand the helper back for the final transcript.
+        let spot = tokio::spawn(async move { sounds.spot(&cfg, &samples).await });
+        spot.await.unwrap_or_default()
+    }
+
+    pub fn placeholder(&self) -> &'static str {
+        match self.cfg.lock().unwrap().write {
+            SoundText::Clip | SoundText::Tag => PLACEHOLDER,
+            SoundText::Nothing => "",
+        }
+    }
+
     async fn spot(&self, cfg: &SoundsConfig, samples: &[f32]) -> Vec<(usize, usize)> {
         if !cfg.spot {
             return Vec::new();
@@ -312,7 +335,8 @@ fn swap_in<'a>(words: &'a [Word], sounds: &[(usize, usize)]) -> Vec<&'a str> {
         while sounds.next_if(|&&(_, to)| to <= middle).is_some() {
             swapped.push(STAND_IN);
         }
-        if sounds.peek().is_none_or(|&&(from, _)| middle < from) {
+        let covered = sounds.peek().is_some_and(|&&(from, _)| from <= middle);
+        if !covered && word.text != PLACEHOLDER {
             swapped.push(&word.text[..]);
         }
     }
@@ -379,6 +403,14 @@ mod tests {
         assert_eq!(swapped(&[]), "it goes cab low twice");
         assert_eq!(swapped(&[(30, 50)]), "it goes Kablow twice");
         assert_eq!(swapped(&[(70, 90)]), "it goes cab low twice Kablow");
+
+        // Shown live, but it turned out not to be one.
+        let shown = [("it", 10), (PLACEHOLDER, 30), ("goes", 40)].map(|(text, end)| Word {
+            text: text.into(),
+            end,
+        });
+        assert_eq!(swap_in(&shown, &[]).join(" "), "it goes");
+        assert_eq!(swap_in(&shown, &[(12, 30)]).join(" "), "it Kablow goes");
     }
 
     #[test]

@@ -91,7 +91,9 @@ impl Edit {
     /// Cleanup sometimes adds a word to mend the grammar. Takes it out again if
     /// it's one you took back.
     pub fn enforce(&self, heard: &str, cleaned: &str) -> String {
-        let unsaid: HashSet<String> = self.unsaid.iter().map(|word| plain(word)).collect();
+        let mut unsaid: HashSet<String> = self.unsaid.iter().map(|word| plain(word)).collect();
+        // A noise you took back has no letters in it.
+        unsaid.remove("");
         let heard: Vec<String> = heard.split_whitespace().map(plain).collect();
         let words: Vec<&str> = cleaned.split_whitespace().collect();
         let plain: Vec<String> = words.iter().map(|word| plain(word)).collect();

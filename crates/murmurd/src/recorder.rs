@@ -183,7 +183,12 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                         }
                         let samples = Arc::clone(&microphone.samples);
                         take = Some(Take {
-                            live: Live::start(Arc::clone(&models.transcriber), samples, 0),
+                            live: Live::start(
+                                Arc::clone(&models.transcriber),
+                                Arc::clone(&sounds),
+                                samples,
+                                0,
+                            ),
                             tape: Tape::default(),
                             microphone,
                             analyzer: Analyzer::new(),
@@ -201,7 +206,12 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                     let from = take.tape.turn(back, &mut samples.lock().unwrap());
                     if let Some(from) = from {
                         let transcriber = Arc::clone(&models.transcriber);
-                        take.live = Live::start(transcriber, Arc::clone(samples), from);
+                        take.live = Live::start(
+                            transcriber,
+                            Arc::clone(&sounds),
+                            Arc::clone(samples),
+                            from,
+                        );
                         if let Some(textbox) = &textbox {
                             textbox.rewind(back);
                         }
