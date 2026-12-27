@@ -16,8 +16,16 @@ static COMMON: LazyLock<HashSet<&str>> =
 static RARE: LazyLock<HashSet<&str>> =
     LazyLock::new(|| include_str!("../words/rare.txt").lines().collect());
 
+/// Names programmers use, with other ways they get heard.
+const TECH: &str = include_str!("../words/tech.txt");
+/// Many more names, too many to guess at. They only get their spelling fixed.
+const BRANDS: &str = include_str!("../words/brands.txt");
+
 /// Most spoken words that one written word can turn into.
 const MAX_WORDS: usize = 3;
+
+/// How alike a word and a built-in name have to be.
+const BUILT_IN: f32 = 0.8;
 
 /// What `learn` found in your chats.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -42,9 +50,18 @@ impl Learned {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    /// The config or your chats.
+    You,
+    Tech,
+    Brands,
+}
+
 struct Term {
     text: String,
     key: String,
+    source: Source,
 }
 
 impl Term {
@@ -59,6 +76,8 @@ pub struct Vocabulary {
     terms: Vec<Term>,
     by_key: HashMap<String, usize>,
     by_sound: HashMap<String, Vec<usize>>,
+    /// Other ways built-in names get heard, such as "11 labs".
+    heard_as: HashMap<String, usize>,
     replace: HashMap<String, String>,
     leave_alone: HashSet<String>,
 }
@@ -77,20 +96,51 @@ impl Vocabulary {
         };
         // Your own words come first, so their spelling wins.
         for text in cfg.words.iter().cloned().chain(learned.words) {
-            let key = key(&text);
-            if key.is_empty() || ignored.contains(&key) || vocabulary.by_key.contains_key(&key) {
+            if !ignored.contains(&key(&text)) {
+                vocabulary.add(text, Source::You);
+            }
+        }
+        let tech = TECH.lines().map(|line| (line, Source::Tech));
+        let brands = BRANDS.lines().map(|line| (line, Source::Brands));
+        for (line, source) in tech
+            .chain(brands)
+            .filter(|(line, _)| !line.starts_with('#'))
+        {
+            let (text, heard) = line.split_once(" = ").unwrap_or((line, ""));
+            let name = key(text);
+            // Said on its own, an ordinary word is probably just that word.
+            let ordinary = !text.contains(' ') && is_common(&name);
+            let unwanted = ignored.contains(&name) || vocabulary.leave_alone.contains(&name);
+            if ordinary || unwanted {
                 continue;
             }
-            let id = vocabulary.terms.len();
-            vocabulary.by_key.insert(key.clone(), id);
-            vocabulary.by_sound.entry(sound(&key)).or_default().push(id);
-            vocabulary.terms.push(Term { text, key });
+            let Some(id) = vocabulary.add(text.to_owned(), source) else {
+                continue;
+            };
+            for heard in heard.split(", ").filter(|heard| !heard.is_empty()) {
+                vocabulary.heard_as.entry(key(heard)).or_insert(id);
+            }
         }
         vocabulary
     }
 
+    /// None if it's already there, whoever added it.
+    fn add(&mut self, text: String, source: Source) -> Option<usize> {
+        let key = key(&text);
+        if key.is_empty() || self.by_key.contains_key(&key) {
+            return None;
+        }
+        let id = self.terms.len();
+        self.by_key.insert(key.clone(), id);
+        self.by_sound.entry(sound(&key)).or_default().push(id);
+        self.terms.push(Term { text, key, source });
+        Some(id)
+    }
+
+    /// Yours, without the built-in ones.
     pub fn words(&self) -> impl Iterator<Item = &str> {
-        self.terms.iter().map(|term| term.text.as_str())
+        let yours = self.terms.iter().filter(|term| term.source == Source::You);
+        yours.map(|term| term.text.as_str())
     }
 
     pub fn fix(&self, text: &str) -> String {
@@ -132,15 +182,36 @@ impl Vocabulary {
         let ordinary = parts.iter().all(|part| is_common(part));
         if let Some(&id) = self.by_key.get(&heard) {
             let term = &self.terms[id];
+            let built_in = term.source != Source::You;
+            // The list says outright that "data dog" is Datadog.
+            if parts.len() > 1 && self.heard_as.contains_key(&heard) {
+                return Some(&term.text);
+            }
             // "to do" is not a todo and "so C" is not an SoC, but "cloud flare"
             // is Cloudflare and "hypr use" is hypr-use.
             let joins = term.is_name() || (term.text.contains('-') && !ordinary);
             if parts.len() > 1 && (!joins || parts.iter().any(|part| part.len() < 2)) {
                 return None;
             }
-            // Keeps the capital of a sentence that starts with "sudo".
-            let recased = parts.len() == 1 && !term.text.contains(char::is_uppercase);
+            // Nor is "red is" Redis, or a help desk HelpDesk. Tech names like GitHub
+            // show where they split.
+            let one_word = !term
+                .text
+                .chars()
+                .skip(1)
+                .any(|c| c == ' ' || c.is_uppercase());
+            let brand = term.source == Source::Brands;
+            if parts.len() > 1 && ordinary && (brand || (one_word && built_in)) {
+                return None;
+            }
+            // Keeps the capital of a sentence that starts with "sudo", but PNPM is
+            // pnpm. Your own "api" says nothing about how you'd write API.
+            let shouted = built_in && parts[0].chars().skip(1).any(char::is_uppercase);
+            let recased = parts.len() == 1 && !term.text.contains(char::is_uppercase) && !shouted;
             return (!recased).then_some(term.text.as_str());
+        }
+        if let Some(&id) = self.heard_as.get(&heard) {
+            return Some(&self.terms[id].text);
         }
         if parts.iter().any(|part| self.is_known(part)) || (parts.len() == 1 && ordinary) {
             return None;
@@ -155,18 +226,25 @@ impl Vocabulary {
             _ if sound.len() < 3 || heard.len() < 6 => return None,
             _ => 0.8,
         };
-        self.by_sound
-            .get(&sound)?
-            .iter()
-            .map(|&id| (&self.terms[id], similarity(&heard, &self.terms[id].key)))
-            .filter(|(term, score)| {
-                *score >= needed
-                    && term.is_name()
-                    && term.key.len() >= 4
-                    && !is_plural(&heard, &term.key)
-            })
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(term, _)| term.text.as_str())
+        let close = |source: Source, needed: f32| {
+            let ids = self.by_sound.get(&sound)?;
+            ids.iter()
+                .map(|&id| (&self.terms[id], similarity(&heard, &self.terms[id].key)))
+                .filter(|(term, score)| {
+                    *score >= needed
+                        && term.source == source
+                        && term.is_name()
+                        && term.key.len() >= 4
+                        && !is_plural(&heard, &term.key)
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(term, _)| term.text.as_str())
+        };
+        close(Source::You, needed).or_else(|| {
+            // "Been to" sounds like Bento, so only guess at single, longer words.
+            let long = parts.len() == 1 && heard.len() >= 6;
+            long.then(|| close(Source::Tech, needed.max(BUILT_IN)))?
+        })
     }
 
     /// Already right, so it can't be a mishearing of something else.
@@ -353,5 +431,49 @@ mod tests {
         ] {
             assert_eq!(fix(text), text);
         }
+    }
+
+    fn built_in(cfg: &VocabularyConfig, yours: &[&str], text: &str) -> String {
+        let learned = Learned {
+            words: yours.iter().map(|word| word.to_string()).collect(),
+            ..Learned::default()
+        };
+        Vocabulary::new(cfg, learned).fix(text)
+    }
+
+    #[test]
+    fn knows_tech_names_before_you_teach_it() {
+        for (heard, written) in [
+            ("ask the 11 labs one", "ask the ElevenLabs one"),
+            ("Eleven at Labs", "ElevenLabs"),
+            ("data dog and Llama CPP", "Datadog and llama.cpp"),
+            ("PNPM on github", "pnpm on GitHub"),
+        ] {
+            assert_eq!(built_in(&VocabularyConfig::default(), &[], heard), written);
+        }
+    }
+
+    #[test]
+    fn built_in_names_leave_ordinary_speech_alone() {
+        for text in [
+            "I've been to the help desk, and the light is red is it?",
+            "You could've at least sent a message to my cursor.",
+            "Go and get the rust off that, then we can react.",
+            "She wore a red hat by the lily pond.",
+        ] {
+            assert_eq!(built_in(&VocabularyConfig::default(), &[], text), text);
+        }
+    }
+
+    #[test]
+    fn your_words_beat_the_built_in_ones() {
+        let cfg = VocabularyConfig {
+            ignore: vec!["Terraform".into()],
+            ..VocabularyConfig::default()
+        };
+        assert_eq!(
+            built_in(&cfg, &["Github"], "github can terraform"),
+            "Github can terraform"
+        );
     }
 }

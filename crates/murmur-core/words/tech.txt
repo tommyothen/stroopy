@@ -1,0 +1,440 @@
+# Names programmers use, spelt the way they should be typed. After "=" are other
+# ways the speech model writes them. Leave out names that are ordinary words, such
+# as Go and Rust.
+# AI
+OpenAI
+ChatGPT = chat gpt, chat g p t, chad gpt
+Anthropic
+Claude = claud
+Claude Code = cloud code
+ElevenLabs = 11 labs, 11labs, eleven labs, eleven at labs, 11 lab
+DeepSeek
+DeepMind
+Mistral
+Mixtral
+Qwen = quen, kwen
+Llama
+Ollama = oh llama, o llama, olama
+llama.cpp = llama cpp, llama c p p
+LangChain
+LangGraph
+LlamaIndex
+Hugging Face
+PyTorch = pie torch, pi torch
+TensorFlow
+scikit-learn = sci kit learn, psychic learn
+NumPy = num pie, num pi
+JAX
+CUDA
+vLLM = v llm
+LiteLLM
+OpenRouter
+Midjourney = mid journey
+Stable Diffusion
+ComfyUI = comfy ui, comfy you i
+Copilot
+GitHub Copilot
+OpenCode
+Codeium
+Kimi
+Grok
+xAI = x ai
+Cohere
+Groq
+RunPod
+LM Studio
+Jupyter
+Kaggle
+LoRA
+GGUF
+ONNX = onyx runtime
+RAG
+LLM
+LLMs = l l ms
+MCP
+# Languages
+JavaScript
+TypeScript
+CoffeeScript
+Haskell
+Kotlin
+Erlang
+Elixir
+OCaml = o caml, oh camel
+WebAssembly
+GraphQL = graph ql, graph q l
+PostgreSQL = postgres ql, postgres q l
+Postgres = post gres, post gress
+SQL
+SQLite = sequel lite, sql lite, sequel light
+MySQL = my sql, my sequel
+NoSQL = no sql
+PL/SQL
+Objective-C = objective c
+Golang
+Lua
+LaTeX
+YAML
+TOML
+JSON
+HTML
+CSS
+SCSS
+JSX
+TSX
+# Web
+Node.js = node js, node j s
+Next.js = next js, next j s
+Vue.js = vue js
+Nuxt
+NuxtJS = nuxt js
+Svelte
+SvelteKit = svelte kit, felt kit, spelt kit
+SolidJS = solid js
+React Native
+React Query
+React Router
+Three.js = three js, 3 js, 3js
+D3.js = d3 js
+Express.js = express js
+NestJS = nest js
+AngularJS = angular js
+jQuery = j query, jay query
+Tailwind CSS
+Tailwind
+shadcn = shad cn, shad c n, chad cn, shad cnn
+shadcn/ui = shad cn ui, shadcn ui
+Radix UI
+Zustand = zoo stand, zu stand, zustan
+ArkType = ark type
+Zod
+tRPC = t rpc, trpc
+TanStack = tan stack
+TanStack Query
+TanStack Start
+TanStack Router
+Vite
+Vitest = vi test, v test, vitess
+Webpack
+esbuild = es build, e s build
+Turbopack
+Turborepo = turbo repo
+Babel
+ESLint = es lint, e s lint
+Oxlint = ox lint
+Prettier
+Playwright = play wright
+Puppeteer
+Storybook
+npm = n p m
+npx = n p x
+pnpm = p npm, pn pm, p n p m, pmpm
+Deno
+Hono
+WordPress
+Shopify
+WooCommerce
+Framer Motion
+WebSocket = web socket
+WebSockets = web sockets
+WebGL = web gl
+WebGPU = web gpu
+WebRTC = web rtc
+OAuth = o auth, oh auth
+OpenAPI
+# Back end and data
+Django = jango
+FastAPI = fast api
+Laravel
+Symfony
+Ruby on Rails
+ASP.NET = asp net
+.NET = dot net
+Spring Boot
+Supabase = super base, supa base, soup a base
+Firebase
+Firestore
+MongoDB = mongo db, mongo d b
+Redis = reddis
+Valkey
+DynamoDB = dynamo db
+CockroachDB = cockroach db
+ClickHouse
+DuckDB = duck db
+MariaDB = maria db
+Neo4j = neo 4 j, neo four j, neo4 j
+Elasticsearch = elastic search
+OpenSearch
+Meilisearch = mealy search, meili search, my lee search
+Algolia
+Typesense
+Weaviate = we v8, weavy 8, weave e8
+Qdrant = quadrant db
+pgvector = pg vector
+Prisma
+Drizzle ORM
+Kysely = kisely
+Sequelize
+RabbitMQ = rabbit mq
+Kafka
+Apache Kafka
+NATS
+gRPC = g rpc
+Protobuf = proto buf, proto buff
+BigQuery
+Databricks
+Airflow
+dbt
+PlanetScale
+Turso
+Upstash
+Auth0 = auth zero, off zero
+Better Auth
+Keycloak
+WorkOS = work os
+PayPal
+Twilio
+SendGrid
+PostHog = post hog
+Datadog = data dog
+Grafana = graphana, grafanna
+Prometheus
+OpenTelemetry
+Sentry
+LaunchDarkly
+# Cloud and ops
+AWS = a w s
+EC2 = ec 2, e c 2
+S3
+GCP = g c p
+Azure
+Cloudflare = cloud flare, cloud flair
+Cloudflare Workers
+Vercel = versel, ver cell, vercell, bursell
+Netlify = net lify, netlifi
+Heroku
+DigitalOcean
+Hetzner = hetsner, hertzner, hetz now
+Linode
+Fly.io = fly io, fly i o
+Docker
+Docker Compose
+Dockerfile = docker file
+Podman
+Kubernetes = cooper netties, kuber netties, cubernetes
+kubectl = cube ctl, cube control, kube ctl, kube control, cube cuddle
+minikube = mini cube
+k3s = k 3 s
+k8s = k 8 s
+Helm
+Argo CD
+Terraform
+OpenTofu
+Pulumi
+Ansible
+Nginx = engine x, enginex, n g i n x
+HAProxy
+Traefik
+Caddy
+Let's Encrypt
+WireGuard = wire guard
+OpenVPN
+Tailscale = tail scale
+ZeroTier
+Proxmox
+TrueNAS = true nas
+Unraid
+pfSense = pf sense
+OPNsense
+OpenWrt = open wrt
+CI/CD = ci cd, cicd
+GitHub = git hub, get hub
+GitHub Actions
+GitLab
+Bitbucket = bit bucket
+Gitea
+Forgejo = for jay oh, forge joe
+Codeberg
+CircleCI = circle ci
+Jenkins
+Dependabot = depend a bot
+CodeRabbit
+# Editors and tools
+VS Code = vs code, v s code
+VSCodium = vs codium
+Neovim = neo vim
+Vim
+Emacs = e macs
+JetBrains
+IntelliJ = intelli j, intelli jay
+PyCharm = pie charm
+WebStorm
+Xcode = x code
+Android Studio
+Sublime Text
+tmux = t mux, tea mux
+Zellij
+ripgrep = rip grep
+fzf = f z f
+zsh = z s h
+Alacritty
+Ghostty = ghost tty, ghost tea
+WezTerm = wez term
+iTerm
+Raycast
+Homebrew
+CMake = c make, sea make
+Makefile
+FFmpeg = ff mpeg, f f mpeg
+ImageMagick
+cURL
+Postman
+Figma
+Obsidian
+Trello
+Asana
+Jira
+Confluence
+Todoist
+Slack
+Discord
+PowerShell
+# Linux and desktop
+Linux
+Ubuntu
+Debian
+Fedora
+Arch Linux
+CachyOS = cachy os, cash eos, cashy os, catchy os, cache os
+NixOS = nix os, nicks os
+Nixpkgs = nix packages, nix pkgs
+EndeavourOS = endeavour os
+openSUSE
+systemd = system d
+systemctl = system ctl
+journalctl = journal ctl
+PipeWire = pipe wire
+WirePlumber = wire plumber
+PulseAudio
+Wayland = way land
+Hyprland = hyper land, hyper lend, hipper land, hyperlan
+wlroots = wl roots
+Xwayland = x wayland
+GNOME
+KDE = k d e
+KDE Plasma
+Waybar = way bar
+Flatpak
+AppImage
+pacman
+GRUB
+Btrfs = butter fs, better fs
+ZFS = z f s
+OpenSSH
+OpenSSL
+SSH = s s h
+macOS = mac os
+iOS
+iPadOS = ipad os
+Raspberry Pi
+ESP32 = esp 32
+Arduino
+Home Assistant
+Zigbee
+Tauri
+Unreal Engine
+Godot
+Bevy
+OpenGL = open gl
+Vulkan
+# Short forms
+API = a p i
+APIs
+SDK = s d k
+CLI = c l i
+IDE
+URL = u r l
+URLs
+HTTP
+HTTPS
+TCP
+UDP
+DNS = d n s
+VPN
+VPS = v p s
+CDN = c d n
+CORS
+CRUD
+CSV
+XML
+JWT = j w t
+UUID = u u i d
+regex = reg ex, reg x
+README
+env
+SonarQube = sonar cube, somar cube
+BrowserStack = browser stack, browse stack
+# Made of plain words, but nobody says them as a phrase
+AdGuard
+AlmaLinux
+AppleScript
+AutoCAD
+AutoHotkey
+BigCommerce
+BitTorrent
+BookStack
+ByteDance
+CakePHP
+CocoaPods
+CodeMirror
+CodeSandbox
+CurseForge
+DataGrip
+DuckDuckGo
+FlatBuffers
+FreeBSD
+FreeCAD
+freeCodeCamp
+HackerRank
+HedgeDoc
+HubSpot
+LabVIEW
+LazyVim
+LiveKit
+MailChimp
+MediaPipe
+MiniMax
+NetBSD
+NuGet
+OpenBSD
+OpenSCAD
+OpenStack
+OpenStreetMap
+OpenZeppelin
+PaddlePaddle
+PagerDuty
+PeerTube
+PocketBase
+PostCSS
+ProseMirror
+PureScript
+PythonAnywhere
+QuickBooks
+ReScript
+RubyGems
+RubyMine
+RustDesk
+SoundCloud
+SourceForge
+SourceHut
+StackBlitz
+SurveyMonkey
+TeamCity
+TeamSpeak
+TeamViewer
+ThinkPad
+TypeSpec
+VirtualBox
+VirusTotal
+WalletConnect
+YouTube

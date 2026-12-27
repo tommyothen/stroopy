@@ -1,0 +1,2092 @@
+# Brands and projects, from Simple Icons (CC0)
+1001Tracklists
+1Panel
+1Password
+2FAS
+365 Data Science
+7Zip
+9GAG
+AB Download Manager
+Abbvie
+Accusoft
+AccuWeather
+Acode
+ActiGraph
+Activeloop
+Activision
+ActivityPub
+Actix
+Acura
+Adafruit
+AdAway
+AdBlock
+Adblock Plus
+Adminer
+AdonisJS
+Adroll
+Adyen
+Aegis Authenticator
+AFDIAN
+Afterpay
+AfterShip
+AI Dungeon
+AI SDK
+AIOHTTP
+Aiqfome
+Air Transat
+AirAsia
+Airbnb
+Airbrake
+Airbyte
+Aircall
+AirPlay Audio
+AirPlay Video
+Airtable
+Airtel
+Akamai
+Akasa Air
+Akaunting
+Akiflow
+Alamy
+Albert Heijn
+Alby
+Aldi Nord
+Algorand
+Alibaba Cloud
+Alibaba.com
+Alienware
+AliExpress
+Alipay
+AList
+AlliedModders
+AllTrails
+alphaXiv
+Alpine.js
+Alwaysdata
+Ameba
+Amul
+Andela
+AniChart
+AniList
+Anime.js
+AnkerMake
+Anki
+Ansys
+Antena 3
+AntennaPod
+AntV
+Anycubic
+AnyDesk
+Apache Airflow
+Apache Ant
+Apache Arrow
+Apache Avro
+Apache Cassandra
+Apache CloudStack
+Apache Cordova
+Apache CouchDB
+Apache DolphinScheduler
+Apache Doris
+Apache Druid
+Apache ECharts
+Apache Flink
+Apache FreeMarker
+Apache Groovy
+Apache Guacamole
+Apache Hadoop
+Apache HBase
+Apache Hive
+Apache JMeter
+Apache Kylin
+Apache Lucene
+Apache Maven
+Apache NetBeans IDE
+Apache NiFi
+Apache OpenOffice
+Apache Parquet
+Apache PDFBox
+Apache Pulsar
+Apache RocketMQ
+Apache Solr
+Apache Spark
+Apache Storm
+Apache Superset
+Apache Tomcat
+Aparat
+Apifox
+APM Terminals
+Apollo GraphQL
+AppGallery
+Appian
+Appium
+Apple TV
+AppManager
+AppSignal
+Appsmith
+AppVeyor
+Appwrite
+ArangoDB
+ArcGIS
+Archicad
+Ariakit
+Arm Keil
+Ars Technica
+Artix Linux
+ArtStation
+arXiv
+Asahi Linux
+Asciidoctor
+ASDA
+Aseprite
+AssemblyScript
+Astra
+Astro
+ASUS
+AtlasOS
+Atlassian
+AtomGit
+Auchan
+Audio-Technica
+Audiobookshelf
+Audioboom
+Audiomack
+Autentique
+Authelia
+Authentik
+AutoCannon
+Autodesk
+Autodesk Maya
+Autodesk Revit
+AutoIt
+Automattic
+Autoprefixer
+AutoZone
+AvaloniaUI
+Avira
+awesomeWM
+Awwwards
+Axios
+Babelio
+Babylon.js
+Backblaze
+Backbone.js
+Backendless
+Badoo
+Bambu Lab
+Bandcamp
+BandLab
+Bandsintown
+Baremetrics
+Barmenia
+Base UI
+Baserow
+Bastyon
+Bata
+Battle.net
+Bazel
+Beatport
+Beats by Dre
+BeatStars
+Behance
+BentoBox
+BentoML
+Betfair
+BetterDiscord
+BigBlueButton
+Bilibili
+Binance
+Bio Link
+Bioconductor
+BisectHosting
+Bitcoin SV
+BitComet
+Bitdefender
+Bitly
+Bitrise
+Bitwarden
+Bitwig
+Blackmagic Design
+Blazemeter
+Blazor
+Blibli
+Blockbench
+Blockchain.com
+Bloglovin
+Bluesound
+BMC Software
+BNB Chain
+BoardGameGeek
+Boehringer Ingelheim
+Bookalope
+BookBub
+Booking.com
+Bookmeter
+BookMyShow
+Boosty
+BorgBackup
+Botble CMS
+Boxy SVG
+Braintree
+Braintrust
+Brandfetch
+Brandfolder
+Brenntag
+Brevo
+Brex
+Broadcom
+Browserslist
+Budibase
+Buefy
+Bugcrowd
+Buildkite
+BuiltByBit
+Bukalapak
+Bulma
+Bungie
+BuySellAds
+BuzzFeed
+C++ Builder
+CafePress
+CaixaBank
+Cal.com
+Calendly
+Camunda
+CapRover
+Cardano
+Cardmarket
+Carlsberg Group
+Carrd
+Castbox
+Castorama
+CCleaner
+CD Projekt
+Celestron
+CentOS
+Ceph
+Chainguard
+Chainlink
+Chakra UI
+Chart.js
+ChartMogul
+Chatwoot
+CheckiO
+Checkmarx
+Checkmk
+Chedraui
+Chemex
+Chess.com
+Chia Network
+Chupa Chups
+Cinema 4D
+Cinny
+CircuitVerse
+Citrix
+CiviCRM
+Civo
+Clarifai
+Claris
+Clarivate
+ClickUp
+CLion
+Clockify
+Cloud 66
+CloudBees
+CloudCannon
+Cloudera
+Cloudflare Pages
+Cloudinary
+Cloudron
+Cloudsmith
+Cloudways
+Clubforce
+Clyp
+CNCF
+CNES
+CNET
+Co-op
+Codacy
+CodeBuddy
+Codecademy
+CodeceptJS
+CodeChef
+Codecov
+CodeCrafters
+CodeFactor
+Codeforces
+Codefresh
+CodeIgniter
+Codemagic
+Codementor
+CodeNewbie
+CodeProject
+CodersRank
+Coderwall
+Codeship
+CodeSignal
+CodeStream
+Codewars
+CodinGame
+Codio
+Coggle
+Coinbase
+CoinMarketCap
+Collabora Online
+ComicFury
+Commerzbank
+CompTIA
+Comsol
+Conda-Forge
+Conekta
+Contabo
+Contao
+Contensis
+Contentful
+Contentstack
+Continente
+Convertio
+Coolify
+Copa Airlines
+Coppel
+Coreboot
+CorelDRAW
+Corona Renderer
+Couchbase
+CountingWorks PRO
+Coursera
+cPanel
+Craft CMS
+CrateDB
+Creality
+Credly
+Crehana
+CrewAI
+Crowdsource
+Crunchbase
+Crunchyroll
+CRYENGINE
+Cryptomator
+CryptPad
+CSDN
+CSS Design Awards
+CSS Modules
+CSS Wizardry
+Cultura
+CyberDefenders
+Cytoscape.js
+Dailymotion
+daisyUI
+Dapr
+Darty
+Das Erste
+Dash0
+Dashlane
+Dask
+DataCamp
+Dataiku
+DataStax
+DATEV
+DatoCMS
+Datto
+DaVinci Resolve
+Dazhong Dianping
+DAZN
+DBeaver
+DC Entertainment
+Debrid-Link
+Decap CMS
+Decentraland
+DeepCool
+Deepgram
+DeepL
+Deepnote
+Deezer
+Deliveroo
+Deno Deploy
+Denon
+Depositphotos
+Der Spiegel
+Deutsche Bahn
+Deutsche Bank
+Deutsche Post
+Deutsche Telekom
+Deutsche Welle
+Devbox
+DevExpress
+DeviantArt
+Devpost
+devRant
+Devuan
+Dgraph
+Dialogflow
+DiceBear
+Dictionary.com
+Dify
+Digg
+Digi-Key Electronics
+Directus
+Discogs
+Disqus
+Disroot
+Distrobox
+Distrokid
+Dlib
+DLNA
+Docs.rs
+Docsify
+Docusaurus
+Dogecoin
+Dolibarr
+DoorDash
+Dota 2
+Douban
+Douban Read
+Downdetector
+Doxygen
+Dragonframe
+Draugiem.lv
+Dreamstime
+Dribbble
+Drooble
+DS Automobiles
+DTube
+Ducati
+Dunzo
+Duolingo
+Duplicati
+Dynatrace
+E.Leclerc
+EasyEDA
+easyJet
+eBay
+EBOX
+Eclipse Adoptium
+Eclipse IDE
+Eclipse Mosquitto
+Eclipse Vert.x
+Ecosia
+Ecovacs
+EDEKA
+EditorConfig
+Egnyte
+Elavon
+Elegoo
+Elementor
+Eleventy
+Elgato
+Elsevier
+Ember.js
+Emby
+Emlakjet
+Enpass
+Ente
+EnterpriseDB
+Envato
+EPEL
+Equinix Metal
+Ericsson
+ERPNext
+ESEA
+ESLGaming
+ESPHome
+Espressif
+ESRI
+Ethereum
+Ethers
+Etihad Airways
+Etsy
+Evernote
+Every.org
+Excalidraw
+Exercism
+Exordo
+Exoscale
+Expedia
+Expensify
+Express.com
+ExpressVPN
+EyeEm
+FACEIT
+Facepunch
+Fairphone
+Falco
+FamPay
+Fanfou
+Farcaster
+FareHarbor
+FARFETCH
+Fastify
+Fastly
+Favro
+Fawry
+FedEx
+Feedly
+Ferrari N.V.
+FerretDB
+FIFA
+File.io
+Filen
+FileZilla
+Fineco
+Fing
+Firefish
+Fireship
+Firewalla
+Fitbit
+FiveM
+Fiverr
+Flashforge
+Flathub
+Flickr
+Flightaware
+Flipboard
+Floorp
+Fluentd
+Fluxer
+FMOD
+Fnac
+Folo
+Fonoma
+FontBase
+FontForge
+Formbricks
+Formik
+Formspree
+Formstack
+Fortinet
+Fortnite
+Fortran
+Fossil SCM
+Foundry Virtual Tabletop
+Foxtel
+Fozzy
+Framework7
+Franprix
+Fraunhofer-Gesellschaft
+FreeNAS
+Freepik
+FreeTube
+FreshRSS
+Frontend Mentor
+Frontify
+Fubo
+Fuga Cloud
+Fujifilm
+FusionAuth
+FutureLearn
+Fyle
+Galaxus
+GameBanana
+Gameloft
+Gamemaker
+Gandi
+Garmin
+Garuda Linux
+Gcore
+GDAL
+GeeksforGeeks
+GeoPandas
+Gerrit
+GetX
+Ghostery
+Ghostfolio
+GIPHY
+Git Extensions
+Git for Windows
+Git LFS
+GitBook
+GitCode
+Gitconnected
+Gitee
+GitHub Pages
+GitHub Sponsors
+GitKraken
+Gitpod
+Gitter
+GL.iNet
+Globus
+Glovo
+glTF
+Gmail
+GNU IceCat
+GoCD
+GoDaddy
+Godox
+GoFundMe
+GOG.com
+Gojek
+GoLand
+Goodreads
+Google AdMob
+Google AdSense
+Google Analytics
+Google Authenticator
+Google BigQuery
+Google Bigtable
+Google Colab
+Google Dataflow
+Google Dataproc
+Google TV
+GoToMeeting
+GPLv3
+Gradio
+Gradle
+Gradle Play Publisher
+Grammarly
+Grand Frais
+GrapheneOS
+Grav
+Gravatar
+Graylog
+GreenSock
+GreptimeDB
+Grid.ai
+Gridsome
+Grocy
+GroupMe
+GSAP
+GSMA
+GSMArena.com
+GStreamer
+Guilded
+Gumroad
+Gunicorn
+Gurobi
+H2 Database
+Habr
+Hackaday
+HackerEarth
+HackerOne
+HackMD
+Hackster
+Handlebars.js
+HappyCow
+HarmonyOS
+Hashcat
+HashiCorp
+Hashnode
+Hasura
+Hatena Bookmark
+Havells
+Haxe
+HBO Max
+HDFC Bank
+Headless UI
+Hedera
+HelloFresh
+Helly Hansen
+Hepsiemlak
+HeroUI
+Hevy
+Hexlet
+Hexo
+HiveMQ
+Homarr
+HomeAdvisor
+Homebridge
+Honeybadger
+Honeygain
+Hootsuite
+Hoppscotch
+Hostinger
+Hotels.com
+Hotjar
+Houzz
+HSBC
+HTC Vive
+HTML Academy
+HTML5
+HTTPie
+Huawei
+HumHub
+Husqvarna
+Hyperskill
+HyperX
+Hypit
+IATA
+iBeacon
+ICICI Bank
+Icinga
+iCloud
+IcoMoon
+Iconfinder
+Iconify
+IconJar
+Icons8
+IEEE
+iFixit
+iFood
+IFTTT
+IGDB
+iHeartRadio
+iLovePDF
+Image.sc
+ImageJ
+IMDb
+iMessage
+Imgur
+Immer
+Immich
+Imou
+ImprovMX
+Indie Hackers
+IndieWeb
+INFINITI
+InfinityFree
+InfluxDB
+Infomaniak
+InfoQ
+Infosys
+Infracost
+Inkdrop
+Inkscape
+Inoreader
+Insta360
+Instacart
+Instapaper
+Instatus
+Instructables
+IntelliJ IDEA
+InteractJS
+Interbase
+Intermarche
+Intigriti
+ioBroker
+Ionos
+IPFS
+iRobot
+ISC2
+ISRO
+Issuu
+Istio
+Itch.io
+iTerm2
+iTunes
+ITVx
+IVECO
+Jamstack
+JDoodle
+Jellyfin
+JetBlue
+Jetpack Compose
+JFrog
+JFrog Pipelines
+JHipster
+Jira Software
+JitPack
+Jitsi
+Joomla
+JOUAV
+JPEG
+JR Group
+jsDelivr
+JSFiddle
+JSON Web Tokens
+JUCE
+Juejin
+JUnit5
+Kagi
+KaiOS
+Kakao
+KakaoTalk
+Kali Linux
+Kamailio
+Kando
+Kaniko
+Karakeep
+Kasa Smart
+KashFlow
+Kaspersky
+Kaufland
+KDE neon
+Kdenlive
+Kedro
+Keenetic
+Keep a Changelog
+KeePassXC
+KeeWeb
+Kenmei
+Kentico
+Keploy
+Keras
+Keybase
+KeyCDN
+Khronos Group
+Kibana
+KiCad
+Kickstarter
+Kinopoisk
+Kinsta
+Kitsu
+Kiwix
+Klarna
+Kleinanzeigen
+Klook
+Knative
+Knex.js
+KNIME
+Knip
+Kodi
+Kodular
+Koenigsegg
+Kofax
+Komoot
+Konami
+Kongregate
+Konva
+KOReader
+Koyeb
+Kred
+Krita
+Ktor
+Kuaishou
+Kubespray
+Kubuntu
+KuCoin
+Kueski
+Kuma
+Kununu
+Kuula
+Kyocera
+LabEx
+LADA
+LangChain Corporate
+Langflow
+Lapce
+Laragon
+Laravel Horizon
+Laravel Nova
+Last.fm
+LastPass
+LBRY
+Leanpub
+LeetCode
+Leica
+Lemmy
+Lenovo
+Leptos
+Lerna
+Leroy Merlin
+Les libraires
+Letterboxd
+Li-Ning
+Libera.Chat
+Liberapay
+Libraries.io
+LibraryThing
+LibreOffice
+LibreOffice Base
+LibreOffice Calc
+LibreOffice Draw
+LibreOffice Impress
+LibreOffice Math
+LibreOffice Writer
+LibreTranslate
+LibreTube
+LibreWolf
+Lichess
+Lidl
+LIFX
+LightBurn
+LimeSurvey
+LineageOS
+Linkerd
+Linkfire
+Linksys
+Linktree
+Linkvertise
+Linphone
+LintCode
+LinuxServer
+Liquibase
+ListenHub
+Litecoin
+LITIENGINE
+LiveJournal
+Livewire
+LLVM
+LMMS
+LocalSend
+LocalXpose
+Lodash
+LogMeIn
+Logseq
+Logstash
+Lospec
+LottieFiles
+LTspice
+Luanti
+Lubuntu
+Lucide
+Luogu
+Lutris
+LVGL
+Lyft
+M5Stack
+MacPaw
+MacPorts
+Magasins U
+Magisk
+Mahindra
+Mail.Ru
+Mailgun
+Mailtrap
+MainWP
+MakerBot
+Malwarebytes
+Mamba UI
+MAMP
+ManageIQ
+Mangacollec
+MangaUpdates
+Manjaro
+Mantine
+Mapbox
+Mapillary
+MapLibre
+MapTiler
+MariaDB Foundation
+Marko
+MarvelApp
+Material for MkDocs
+Matillion
+Matomo
+Matter.js
+Matternet
+Mautic
+Max-Planck-Gesellschaft
+McAfee
+McLaren
+MDBList
+mdBook
+MDN Web Docs
+MediaFire
+MediaMarkt
+MediaTek
+MediBang Paint
+Meituan
+Meizu
+Mendeley
+MentorCruise
+Mercado Pago
+Meta AI
+Metabase
+Metacritic
+MetaFilter
+MetaGer
+Metasploit
+Metro de Madrid
+Mezmo
+Micro Editor
+Micro.blog
+MicroPython
+Microstation
+MicroStrategy
+Migadu
+Mihon
+miHoYo
+MikroTik
+Milanote
+Milvus
+MinGW-w64
+MinIO
+Mintlify
+Minutemailer
+Miraheze
+Misskey
+Mistral AI
+Mixcloud
+Mixpanel
+MLflow
+MobX
+MobX-State-Tree
+ModelScope
+Modin
+Modrinth
+MODX
+Mojeek
+Moleculer
+Momenteo
+Monero
+MoneyGram
+Monkeytype
+MonoGame
+Monoprix
+Monzo
+Moodle
+Moonrepo
+Moonshot AI
+Moqups
+Morrisons
+Movistar
+MQTT
+MSI Business
+MUBI
+Mullvad
+Multisim
+MusicBrainz
+MX Linux
+MyAnimeList
+MyGet
+MYOB
+MyShows
+Namebase
+Namecheap
+NameMC
+NameSilo
+Namu Wiki
+Nano Stores
+NASA
+NativeScript
+NATS.io
+Naver
+Nederlandse Spoorwegen
+NetApp
+Netdata
+NetEase Cloud Music
+NETGEAR
+Netim
+Nette
+Neutralinojs
+New API
+New York Times
+Newegg
+Newgrounds
+NEXON
+NextBillion.ai
+Nextcloud
+NextDNS
+Nextflow
+Nextra
+Nginx Proxy Manager
+NgRx
+Nhost
+NiceHash
+Nobara Linux
+NodeBB
+NodeGui
+Nodemon
+Norco
+NordVPN
+Normalize.css
+NotebookLM
+Notesnook
+Notist
+Novu
+Nrwl
+NSIS
+Nubank
+Nucleo
+Numba
+Nunjucks
+Nushell
+Nutanix
+NVIDIA
+NZXT
+OBS Studio
+Obtainium
+OceanBase
+OCLC
+October CMS
+OctoPrint
+Odido
+Odnoklassniki
+Odoo
+Odysee
+Okta
+Omada Cloud
+Omarchy
+OneStream
+OnlyFans
+ONLYOFFICE
+OnStar
+OOMOL
+Open3D
+OpenAI Gym
+OpenAPI Initiative
+OpenBao
+OpenCage
+OpenCritic
+OpenCV
+OpenFaaS
+openHAB
+OpenID
+OpenJDK
+OpenJS Foundation
+Openlayers
+OpenMined
+OpenNebula
+OpenProject
+OpenText
+OpenTUI
+Openverse
+OpenVSX
+OpenZFS
+Opera GX
+OPPO
+Opsgenie
+OpsLevel
+Optuna
+ORCID
+Osano
+OSGeo
+OsmAnd
+OSMC
+OWASP
+OWASP Dependency-Check
+ownCloud
+Packagist
+Packt
+Padlet
+Pagekit
+PageSpeed Insights
+PagSeguro
+Palantir
+Palo Alto Networks
+Palo Alto Software
+Pandoc
+Paperless-ngx
+Paperspace
+Parse.ly
+Passbolt
+Pastebin
+Patreon
+Paychex
+Payhip
+Payload CMS
+Payoneer
+Paysafe
+Paytm
+PCGamingWiki
+Peerlist
+Penpot
+Personio
+Pexels
+Phabricator
+PhonePe
+Photobucket
+Photocrowd
+Photopea
+phpBB
+phpMyAdmin
+PhpStorm
+Piaggio Group
+Piapro
+Picarto.TV
+PicPay
+Picrew
+Picsart
+Picxy
+Pimcore
+Pingdom
+Pinia
+Pinterest
+Pioneer DJ
+Pipecat
+Piwigo
+Pixabay
+Pixelfed
+Pixlr
+PlanGrid
+Platform.sh
+PlatformIO
+Platzi
+Plausible Analytics
+PlayCanvas
+Player FM
+Player.me
+PlayStation 2
+PlayStation 3
+PlayStation 4
+PlayStation 5
+PlayStation Portable
+PlayStation Vita
+Pleroma
+Plesk
+Plex
+Plotly
+Pluralsight
+Plurk
+Polars
+Polywork
+Pomerium
+Pond5
+Porkbun
+PortableApps.com
+Portainer
+PortSwigger
+Postiz
+Postmates
+Preact
+PreMiD
+PrepBytes
+PrestaShop
+Prezi
+PrimeFaces
+PrimeNG
+PrimeReact
+PrimeVue
+Printables
+Prismic
+Probot
+ProcessWire
+Progate
+Pronouns.page
+ProSieben
+Proto.io
+Proton VPN
+ProtonDB
+PUBG
+Publons
+PubMed
+PurgeCSS
+Pushbullet
+PyCQA
+Pydantic
+PyPI
+PyPy
+PyScaffold
+PySyft
+Pytest
+PyUp
+Qase
+QEMU
+QGIS
+Qiita
+Qiskit
+QIWI
+Qlik
+Qlty
+QNAP
+Qodo
+Quad9
+Qualtrics
+Qualys
+Quantcast
+QuantConnect
+Quarkus
+Qubes OS
+QuickTime
+Quizlet
+Quora
+Qwant
+Qwik
+Qwiklabs
+Qzone
+RAD Studio
+Rainmeter
+RainYun
+Rakuten
+Rakuten Kobo
+Rarible
+Rasa
+Ratatui
+Ravelry
+Raylib
+Razer
+Razorpay
+Rclone
+ReactiveX
+ReactOS
+Read.cv
+Redash
+Redbubble
+Reddit
+Redmine
+Redragon
+Redsys
+Redux-Saga
+RedwoodJS
+Refined GitHub
+Reka UI
+Renren
+Replit
+Republic of Gamers
+RescueTime
+ResearchGate
+ReSharper
+Resurrection Remix OS
+Retro Achievements
+RetroArch
+RetroPie
+ReVanced
+RevenueCat
+ReverbNation
+Revolt.chat
+Revolut
+REWE
+Rezgo
+Rimac Automobili
+RISC-V
+Roblox
+Roblox Studio
+Roboflow
+Rocket.Chat
+RocksDB
+Rockstar Games
+Roll20
+Rollbar
+Roon
+Rossmann
+Roundcube
+RSocket
+RStudio IDE
+RTLZWEI
+RuboCop
+Rumahweb
+Rundeck
+Runkeeper
+RunKit
+Runrun.it
+RustFS
+RxDB
+Ryanair
+S7 Airlines
+Sabanci
+SageMath
+Sahibinden
+Sailfish OS
+Sails.js
+Salla
+Sanic
+Sat.1
+Saudia
+Scaleway
+Scania
+Scilab
+SciPy
+Scopus
+SCP Foundation
+Scrapbox
+Scrapy
+Screencastify
+Scrimba
+ScrollReveal
+Scrum Alliance
+Scrutinizer CI
+ScyllaDB
+Seafile
+Seagate
+SearXNG
+SeatGeek
+SecurityScorecard
+Sefaria
+Sellfy
+Semantic UI
+Semantic UI React
+Semrush
+SemVer
+Sencha
+Sennheiser
+Sensu
+SEPA
+ServBay
+Sessionize
+Setapp
+Setuptools
+SFML
+ShareX
+Shazam
+Shenzhen Metro
+Shields.io
+Shikimori
+Shopee
+Shopware
+Showpad
+Showwcase
+Sidekiq
+SiFive
+Similarweb
+Simkl
+Simple Analytics
+Simple Icons CDN
+SimpleLocalize
+SimpleLogin
+Simplenote
+Sina Weibo
+Singlepath
+SingleStore
+Sitecore
+SitePoint
+SiYuan
+Skaffold
+Sketchfab
+SketchUp
+Skillshare
+Skypack
+SlickPic
+SlideShare
+Slint
+SmartThings
+Smoothcomp
+SMRT
+SmugMug
+Snapchat
+Snapcraft
+SNCF
+Snyk
+Society6
+Socket.io
+Softpedia
+Sogou
+Solana
+Sololearn
+SonarQube Cloud
+SonarQube for IDE
+SonarQube Server
+Sonatype
+Songkick
+Songoda
+SonicWall
+Sonos
+Soriana
+Soundcharts
+Sourcetree
+Spacemacs
+SpaceX
+spaCy
+Spark AR
+Sparkasse
+SparkFun
+SparkPost
+SPDX
+Speedtest
+SpeedyPage
+SpiderMonkey
+SpigotMC
+Splunk
+Spond
+Spotify
+Spreadshirt
+Spreaker
+Spyder IDE
+SQLAlchemy
+Square Enix
+Squarespace
+SRG SSR
+SSRN
+Stackbit
+StackEdit
+StackHawk
+StackShare
+Stadia
+Staffbase
+Stagetimer
+StandardJS
+Stardock
+Startpage
+STARZ
+Statamic
+Statista
+Statuspage
+Statuspal
+SteamDB
+Steamworks
+Steelseries
+Steem
+Steemit
+Steinberg
+Stencyl
+STMicroelectronics
+StockX
+StopStalk
+Storyblok
+Strapi
+Strava
+Streamlabs
+Streamlit
+StreamRunners
+Stremio
+strongSwan
+Stryker
+StubHub
+Studio 3T
+StyleShare
+Substack
+Suitest
+Suno
+Supercell
+Supercrease
+Supermicro
+Surfshark
+SurrealDB
+SUSE
+SVG.js
+SVGO
+SvgTrace
+Swiggy
+Swiper
+Swisscows
+Symantec
+Symbolab
+SymPy
+Syncthing
+Synology
+System76
+Tabelog
+TableCheck
+Taichi Graphics
+Taichi Lang
+Taipy
+Talend
+Talenthouse
+Tamiya
+Tampermonkey
+Taobao
+TAROM
+Tarteaucitron
+Tasmota
+Tata
+Tata Consultancy Services
+TaxBuzz
+TechCrunch
+TeePublic
+Teespring
+Tekton
+TELE 5
+Telenor
+Tencent Hy
+Teradata
+Termius
+Tesco
+TestCafe
+TestRail
+Textpattern
+Thangs
+Thanos
+The Spriters Resource
+The StoryGraph
+Thingiverse
+Threadless
+Threema
+Thunderstore
+Thurgauer Kantonalbank
+Thymeleaf
+TickTick
+TiDB
+TiddlyWiki
+Tidyverse
+TietoEVRY
+TikTok
+Tilda Publishing
+Tindie
+Tinkercad
+TinyLetter
+Tistory
+Toggl
+Toggl Track
+Tokio
+Tomorrowland
+TomTom
+Top.gg
+Topcoder
+Toptal
+Torizon
+TOTVS
+TourBox
+TP-Link
+Traccar
+TradingView
+TRAE
+Traefik Mesh
+Traefik Proxy
+Traffic.cv
+Trailforks
+TrainerRoad
+Trakt
+Transifex
+Traxsource
+Trend Micro
+Tresorit
+Treyarch
+Trezor
+Tricentis
+Trilium
+Triller
+TrillerTV
+Trimble
+Trino
+Trip.com
+Tripadvisor
+Trivy
+TRMNL
+TrueUp
+Trustpilot
+TryHackMe
+Tubi
+Tumblr
+TurboSquid
+Tuta
+TV Time
+TV4 Play
+Twinmotion
+Typeform
+TypeORM
+TYPO3
+Typst
+U.S. News
+Uber
+Uber Eats
+Ubiquiti
+Ubisoft
+uBlock Origin
+Udacity
+Udemy
+UIkit
+UiPath
+UKCA
+Ultralytics
+Ulule
+Umbraco
+Umbrel
+Unacademy
+Underscore.js
+Undertale
+Uniqlo
+UnJS
+Unlicense
+UnoCSS
+Unsplash
+Untappd
+UpCloud
+UpLabs
+Upptime
+Uptime Kuma
+UserVoice
+USPS
+uTorrent
+V2EX
+Vaadin
+Vala
+Valorant
+Vaultwarden
+Vauxhall
+vBulletin
+Vectary
+Vectorworks
+Veeam
+VEED
+Veepee
+Velog
+Vencord
+Venmo
+Verdaccio
+Veritas
+Vespa
+Vestel
+VEXXHOST
+vFairs
+Viadeo
+Viaplay
+Viber
+Viblo
+VictoriaMetrics
+Victron Energy
+Vikunja
+Vimeo
+Vimeo Livestream
+Vinted
+VitePress
+Vitess
+Vivino
+Vivint
+VLC media player
+VMware
+Vodafone
+VoIP.ms
+Vonage
+Voron Design
+Vowpal Wabbit
+VRChat
+VSCO
+VTEX
+Vuetify
+VueUse
+Vultr
+Vyond
+W3Schools
+Wacom
+Wagmi
+WakaTime
+Wallabag
+Wantedly
+Wappalyzer
+wasmCloud
+Wasmer
+Wattpad
+Waze
+WazirX
+Wear OS
+Weasyl
+WEB.DE
+Web3.js
+WebAuthn
+WebdriverIO
+Webex
+Webflow
+Weblate
+Webmin
+WebMoney
+WEBTOON
+WeGame
+Wellfound
+WEMO
+WeTransfer
+WhatsApp
+Wiki.js
+Wikibooks
+Wikidata
+Wikimedia Commons
+Wikimedia Foundation
+Wikiquote
+Wikisource
+Wikiversity
+Wikivoyage
+Winamp
+Wipro
+Wireshark
+Wistia
+Wizz Air
+Wolfram Mathematica
+Wondershare
+Wondershare Filmora
+WP Engine
+WP Rocket
+WPExplorer
+Write.as
+Wwise
+Wykop
+Wyze
+X.Org
+XAMPP
+XDA Developers
+Xendit
+Xero
+XFCE
+Xiaohongshu
+Xiaomi
+Xing
+XMPP
+XSplit
+XState
+Xubuntu
+Y Combinator
+Yaak
+Yandex Cloud
+Yoast
+YOLO
+YouHodler
+YouTube Gaming
+YouTube Kids
+YouTube Music
+YouTube Shorts
+YouTube Studio
+YouTube TV
+Yubico
+YunoHost
+Zaim
+Zalando
+Zalo
+Zapier
+Zazzle
+Zcash
+ZCOOL
+ZebPay
+ZecTrix
+Zelle
+Zend
+Zendesk
+Zenn
+Zenodo
+Zensar
+Zensical
+Zerodha
+Zettlr
+Zhihu
+Zigbee2MQTT
+Ziggo
+Zilliz
+Zillow
+ZincSearch
+Zingat
+Zoho
+Zoiper
+Zomato
+Zorin
+Zotero
+Zulip
+Zyte
+# Languages, from GitHub Linguist (MIT)
+ABAP
+ABNF
+ActionScript
+Agda
+AIDL
+Aleo
+AMPL
+AngelScript
+ANTLR
+ApacheConf
+ArkTS
+AsciiDoc
+ASN.1
+AspectJ
+Augeas
+AviSynth
+BAML
+Batchfile
+BBCode
+Befunge
+BibTeX
+Bikeshed
+BIRD2
+BitBake
+BlitzBasic
+BlitzMax
+Bluespec
+Brainfuck
+BrighterScript
+Brightscript
+BuildStream
+C-ObjDump
+Caddyfile
+CameLIGO
+Cangjie
+CartoCSS
+Checksums
+Circom
+Cirru
+CLLE
+CODEOWNERS
+CodeQL
+ColdFusion
+COLLADA
+CoNLL-U
+Cooklang
+Cpp-ObjDump
+CSON
+Csound
+CWeb
+Cycript
+Cylc
+Cython
+D-ObjDump
+Dafny
+Daslang
+DataFlex
+DataWeave
+DenizenScript
+Dhall
+Dogescript
+Dotenv
+DTrace
+Easybuild
+EasyCrypt
+EBNF
+Ecmarkup
+EdgeQL
+EmberScript
+Filterscript
+FIRRTL
+Flix
+FreeBASIC
+FreeMarker
+Frege
+GAML
+GAMS
+GDScript
+GDShader
+GEDCOM
+Gemfile.lock
+Genshi
+GLSL
+Gnuplot
+Golo
+Gosu
+GtkRC
+Haml
+HiveQL
+HLASM
+HLSL
+HOCON
+HolyC
+HTML+ECR
+HTML+EEX
+HTML+ERB
+HTML+PHP
+HTML+Razor
+HXML
+HyPhy
+iCalendar
+Idris
+Imba
+Ioke
+ISPC
+Jasmin
+JASS
+JavaScript+ERB
+JFlex
+Jison
+JSON5
+JSONiq
+JSONLD
+Jsonnet
+Jupyter Notebook
+KakouneScript
+KerboScript
+KerML
+KFramework
+Koka
+Kusto
+Lambdapi
+Langium
+LigoLANG
+LilyPond
+LiveScript
+Logtalk
+LOLCODE
+LookML
+LoomScript
+lsFusion
+M4Sugar
+Macaulay2
+MAXScript
+METAFONT
+MetaPost
+MeTTa
+MiniD
+MiniScript
+MiniYAML
+MiniZinc
+Mirah
+MLIR
+Modelica
+Modula-2
+Modula-3
+Moocode
+MoonBit
+MoonScript
+Motoko
+MQL4
+MQL5
+MTML
+Myghty
+NASL
+Nearley
+Nemerle
+nesC
+NetLinx
+NetLinx+ERB
+NetLogo
+NewLisp
+NMODL
+NWScript
+OASv2-json
+OASv2-yaml
+OASv3-json
+OASv3-yaml
+ObjectScript
+Omgrofl
+OpenCL
+OpenQASM
+OverpassQL
+OverPy
+Oxygene
+PDDL
+PEG.js
+Pep8
+PicoLisp
+PigLatin
+PlantUML
+PLpgSQL
+PogoScript
+Portugol
+PowerBuilder
+Praat
+Procfile
+Proguard
+Prolog
+Promela
+PureBasic
+Pyret
+QMake
+QuakeC
+QuickBASIC
+Ragel
+Raku
+RAML
+RAScript
+RDoc
+REALbasic
+ReasonLIGO
+Rebol
+Redcode
+Redscript
+RenderScript
+reStructuredText
+REXX
+Rhai
+RMarkdown
+RobotFramework
+Roff
+RPGLE
+Scaml
+ShaderLab
+Shen
+Skript
+Smali
+SmPL
+Snakemake
+SourcePawn
+SPARQL
+SQLPL
+Starlark
+Stata
+STON
+StringTemplate
+SugarSS
+SuperCollider
+SurrealQL
+Sweave
+SysML
+SystemVerilog
+Tcsh
+Texinfo
+TextGrid
+TL-Verilog
+TMDL
+Tolk
+TSQL
+TSRX
+Uiua
+UnrealScript
+UrWeb
+VBScript
+vCard
+Vento
+Verilog
+Veryl
+VHDL
+Vyper
+WebIDL
+WebVTT
+WESL
+WGSL
+Whiley
+Wikitext
+Wollok
+xBase
+XCompose
+Xmake
+Xojo
+Xonsh
+XPages
+XProc
+XQuery
+XSLT
+Xtend
+YASnippet
+Zeek
+ZenScript
+Zephir
+Zimpl
+Zmodel

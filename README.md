@@ -178,6 +178,12 @@ position = "bottom" # "top", "top-left", "top-right", "bottom-left", "bottom-rig
 
 ## Your words
 
+Murmur knows about 2,500 tech and brand names from the start, so "11 labs"
+becomes `ElevenLabs` and "data dog" becomes `Datadog`. It can't fix names that
+are also ordinary words, such as Go, Rust or Cursor. To add one, or another way
+it gets heard, edit `crates/murmur-core/words/tech.txt`. Your own words always
+win, and `ignore` turns off any name you don't want.
+
 Once a day, in the background, Murmur scans your local Claude Code
 (`~/.claude/projects`) and Codex (`~/.codex/sessions`) chats for names and
 jargon so "hyper land" becomes `Hyprland`. It keeps words you have typed in at
@@ -317,6 +323,11 @@ pipeline without pasting. Daemon logs record timings only, never what was said.
   windows.
 - SCOWL for the English word lists in `crates/murmur-core/words/`, under the
   terms in [crates/murmur-core/words/COPYRIGHT](crates/murmur-core/words/COPYRIGHT).
+
+- [Simple Icons](https://github.com/simple-icons/simple-icons) and
+  [GitHub Linguist](https://github.com/github-linguist/linguist) for brand and
+  language names, under the terms in
+  [crates/murmur-core/words/COPYRIGHT-brands](crates/murmur-core/words/COPYRIGHT-brands).
 
 ## Licence
 
