@@ -131,6 +131,14 @@ impl Models {
     }
 }
 
+/// Never, if there's no time to wait for.
+async fn until(time: Option<Instant>) {
+    match time {
+        Some(time) => tokio::time::sleep_until(time).await,
+        None => std::future::pending().await,
+    }
+}
+
 pub async fn run(mut cfg: Config) -> Result<()> {
     let (command_tx, mut commands) = mpsc::channel(16);
     let ipc = Arc::new(IpcServer::new(command_tx.clone()));
@@ -263,7 +271,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 }
                 continue;
             }
-            Some(()) = async { Some(tokio::time::sleep_until(unload_at?).await) }, if take.is_none() => {
+            () = until(unload_at), if take.is_none() => {
                 if ipc.is_processing() {
                     unload_at = after(&cfg);
                     continue;
