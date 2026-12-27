@@ -1,108 +1,79 @@
-//! FFT-based spectrum analyzer for the overlay's cava-style bars.
+//! Loudness per frequency band, for the recorder window.
 
-use crate::audio::LiveBuffer;
-use rustfft::{num_complex::Complex, FftPlanner};
+use crate::audio::SAMPLE_RATE;
+use rustfft::{num_complex::Complex, Fft, FftPlanner};
+use std::{f32::consts::TAU, sync::Arc};
 
-const SAMPLE_RATE: f32 = 16000.0;
-pub const FFT_SIZE: usize = 1024;
+pub const BANDS: usize = 32;
+const WINDOW: usize = 1024;
+/// The range that carries speech, in Hz.
+const LOW: f32 = 80.0;
+const HIGH: f32 = 7000.0;
+/// How much of a band's height is left one frame after it goes quiet.
+const FALL: f32 = 0.85;
 
-/// Computes a normalized 0..1 band vector from the most recent samples.
-/// Uses Hann-windowed FFT, log-spaced bands, dB-scaled, with temporal decay.
 pub struct Analyzer {
-    fft: std::sync::Arc<dyn rustfft::Fft<f32>>,
-    window: Vec<f32>,
-    bands: Vec<f32>,        // current displayed values (with decay)
-    band_edges: Vec<usize>, // FFT bin edges per band
-    scratch: Vec<Complex<f32>>,
+    fft: Arc<dyn Fft<f32>>,
+    bands: Vec<f32>,
+    /// First FFT bin of each band, plus the end of the last one.
+    edges: Vec<usize>,
 }
 
 impl Analyzer {
-    pub fn new(band_count: usize) -> Self {
-        let mut planner = FftPlanner::<f32>::new();
-        let fft = planner.plan_fft_forward(FFT_SIZE);
-
-        let window: Vec<f32> = (0..FFT_SIZE)
-            .map(|i| {
-                let theta = 2.0 * std::f32::consts::PI * i as f32 / (FFT_SIZE - 1) as f32;
-                0.5 - 0.5 * theta.cos()
-            })
+    pub fn new() -> Self {
+        let bin_hz = SAMPLE_RATE as f32 / WINDOW as f32;
+        let mut edges: Vec<usize> = (0..=BANDS)
+            .map(|i| (LOW * (HIGH / LOW).powf(i as f32 / BANDS as f32) / bin_hz) as usize)
             .collect();
-
-        // Log-spaced bands from ~80Hz to ~7000Hz (speech range)
-        let n_bins = FFT_SIZE / 2;
-        let bin_hz = SAMPLE_RATE / FFT_SIZE as f32;
-        let f_min = 80.0_f32;
-        let f_max = 7000.0_f32;
-        let log_min = f_min.ln();
-        let log_max = f_max.ln();
-
-        let mut band_edges = Vec::with_capacity(band_count + 1);
-        for i in 0..=band_count {
-            let t = i as f32 / band_count as f32;
-            let f = (log_min + t * (log_max - log_min)).exp();
-            let bin = (f / bin_hz).round() as usize;
-            band_edges.push(bin.min(n_bins - 1));
+        // Low bands are narrower than a bin, so widen them to one each.
+        for i in 1..edges.len() {
+            edges[i] = edges[i].max(edges[i - 1] + 1);
         }
-        // Make sure each band covers at least one bin
-        for i in 1..band_edges.len() {
-            if band_edges[i] <= band_edges[i - 1] {
-                band_edges[i] = band_edges[i - 1] + 1;
-            }
-        }
-
         Self {
-            fft,
-            window,
-            bands: vec![0.0; band_count],
-            band_edges,
-            scratch: vec![Complex { re: 0.0, im: 0.0 }; FFT_SIZE],
+            fft: FftPlanner::new().plan_fft_forward(WINDOW),
+            bands: vec![0.0; BANDS],
+            edges,
         }
     }
 
-    /// Read the most recent samples from `live`, compute bands, return current display values.
-    pub fn step(&mut self, live: &LiveBuffer) -> Vec<f32> {
-        // Copy the most recent FFT_SIZE samples
-        let buf = live.lock().unwrap();
-        let n = buf.len();
-        if n < FFT_SIZE {
-            // Decay only — no new data
-            for b in self.bands.iter_mut() {
-                *b *= 0.85;
-            }
-            return self.bands.clone();
+    /// Bands for the end of `samples`, 0 to 1. They jump up and fall smoothly.
+    pub fn step(&mut self, samples: &[f32]) -> Vec<f32> {
+        let tail = &samples[samples.len().saturating_sub(WINDOW)..];
+        let mut bins = vec![Complex::default(); WINDOW];
+        for (i, (bin, sample)) in bins.iter_mut().zip(tail).enumerate() {
+            let hann = 0.5 - 0.5 * (TAU * i as f32 / WINDOW as f32).cos();
+            bin.re = sample * hann;
         }
-        for (i, sample) in buf.iter().skip(n - FFT_SIZE).take(FFT_SIZE).enumerate() {
-            self.scratch[i] = Complex {
-                re: sample * self.window[i],
-                im: 0.0,
-            };
+        self.fft.process(&mut bins);
+        for (band, edge) in self.bands.iter_mut().zip(self.edges.windows(2)) {
+            let range = &bins[edge[0]..edge[1]];
+            let power = range.iter().map(Complex::norm_sqr).sum::<f32>() / range.len() as f32;
+            // 60 dB of range, from a quiet room to close speech.
+            let level = (power.max(1e-9).log10() + 3.0) / 6.0;
+            *band = (*band * FALL).max(level.clamp(0.0, 1.0));
         }
-        drop(buf);
-
-        self.fft.process(&mut self.scratch);
-
-        // Power spectrum, then aggregate into bands
-        let n_bins = FFT_SIZE / 2;
-        let band_count = self.bands.len();
-        for b in 0..band_count {
-            let lo = self.band_edges[b];
-            let hi = self.band_edges[b + 1].min(n_bins);
-            let mut sum = 0.0_f32;
-            let mut count = 0;
-            for k in lo..hi {
-                let c = self.scratch[k];
-                sum += c.re * c.re + c.im * c.im;
-                count += 1;
-            }
-            let mean = if count > 0 { sum / count as f32 } else { 0.0 };
-            // dB-ish, normalized roughly to 0..1. Tunable.
-            let db = (mean + 1e-10).log10();
-            let normalized = ((db + 6.0) / 6.0).clamp(0.0, 1.0);
-            // Peak-meter style: instant rise, smooth fall.
-            let prev = self.bands[b];
-            self.bands[b] = (prev * 0.85).max(normalized);
-        }
-
         self.bands.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tone_lights_up_its_own_band() {
+        let tone = |hz: f32| -> Vec<f32> {
+            (0..WINDOW)
+                .map(|i| 0.3 * (TAU * hz * i as f32 / SAMPLE_RATE as f32).sin())
+                .collect()
+        };
+        let loudest = |hz: f32| {
+            let bands = Analyzer::new().step(&tone(hz));
+            (0..BANDS)
+                .max_by(|&a, &b| bands[a].total_cmp(&bands[b]))
+                .unwrap()
+        };
+        assert!(loudest(200.0) < loudest(1000.0));
+        assert!(loudest(1000.0) < loudest(4000.0));
     }
 }

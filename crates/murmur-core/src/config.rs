@@ -1,519 +1,231 @@
+//! `~/.config/murmur/config.toml`. Every field has a default, so the file is optional.
+
+use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Config {
-    pub pipeline: PipelineConfig,
-    pub hotkey: HotkeyConfig,
-    pub audio: AudioConfig,
-    pub asr: AsrConfig,
-    pub llm: LlmConfig,
-    pub screen: ScreenConfig,
-    pub knowledge: KnowledgeConfig,
-    pub overlay: OverlayConfig,
-    pub inject: InjectConfig,
+    pub speech: SpeechConfig,
+    pub cleanup: CleanupConfig,
     pub ipc: IpcConfig,
+    /// Recording stops by itself after this long.
+    pub max_recording_secs: u64,
+    /// The recorder window. Dictation works without it.
+    pub window: PathBuf,
+    /// The llama.cpp server that runs `local` models.
+    pub llama_server: PathBuf,
 }
 
-pub fn config_path() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_default();
-            PathBuf::from(home).join(".config")
-        });
-    base.join("murmur/config.toml")
-}
-
-pub fn config_dir() -> PathBuf {
-    config_path()
-        .parent()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-}
-
-pub fn profiles_dir() -> PathBuf {
-    config_dir().join("profiles")
-}
-
-pub fn profile_path(profile: &str) -> PathBuf {
-    profiles_dir().join(format!("{profile}.toml"))
-}
-
-pub fn load_or_default() -> anyhow::Result<Config> {
-    let path = config_path();
-    let mut value = toml::Value::try_from(Config::default())?;
-
-    if path.exists() {
-        let raw = std::fs::read_to_string(&path)?;
-        let user_value = raw.parse::<toml::Value>()?;
-        merge_toml(&mut value, user_value);
-    }
-
-    let base_cfg: Config = value.clone().try_into()?;
-    let active_profile = std::env::var("MURMUR_PROFILE")
-        .ok()
-        .filter(|profile| !profile.trim().is_empty())
-        .unwrap_or_else(|| base_cfg.pipeline.profile.clone());
-
-    if active_profile != "default" {
-        let profile_path = profile_path(&active_profile);
-        if profile_path.exists() {
-            let raw = std::fs::read_to_string(&profile_path)?;
-            let profile_value = raw.parse::<toml::Value>()?;
-            merge_toml(&mut value, profile_value);
-        }
-    }
-
-    let mut cfg: Config = value.try_into()?;
-    cfg.pipeline.profile = active_profile;
-    normalize_paths(&mut cfg);
-    Ok(cfg)
-}
-
-fn merge_toml(base: &mut toml::Value, overlay: toml::Value) {
-    match (base, overlay) {
-        (toml::Value::Table(base), toml::Value::Table(overlay)) => {
-            for (key, value) in overlay {
-                match base.get_mut(&key) {
-                    Some(existing) => merge_toml(existing, value),
-                    None => {
-                        base.insert(key, value);
-                    }
-                }
-            }
-        }
-        (base, overlay) => *base = overlay,
-    }
-}
-
-fn normalize_paths(cfg: &mut Config) {
-    expand_home(&mut cfg.asr.model_path);
-    expand_home(&mut cfg.llm.model_path);
-    if cfg
-        .llm
-        .mmproj_path
-        .as_ref()
-        .is_some_and(|path| path.as_os_str().is_empty())
-    {
-        cfg.llm.mmproj_path = None;
-    } else if let Some(path) = &mut cfg.llm.mmproj_path {
-        expand_home(path);
-    }
-    expand_home(&mut cfg.screen.detection_model_path);
-    expand_home(&mut cfg.screen.recognition_model_path);
-    expand_home(&mut cfg.knowledge.vocabulary_path);
-    expand_home(&mut cfg.ipc.socket_path);
-}
-
-fn expand_home(path: &mut PathBuf) {
-    let value = path.to_string_lossy();
-    let Some(rest) = value.strip_prefix("~/") else {
-        return;
-    };
-    let Ok(home) = std::env::var("HOME") else {
-        return;
-    };
-    *path = PathBuf::from(home).join(rest);
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
-pub struct PipelineConfig {
-    /// Active profile under ~/.config/murmur/profiles/<profile>.toml.
-    pub profile: String,
-    /// Speech-to-text backend.
-    pub transcription: TranscriptionBackend,
-    /// Transcript cleanup/context backend.
-    pub cleanup: CleanupBackend,
-    /// Screen context strategy used by ASR prompts and cleanup engines.
-    pub screen_context: ScreenContextMode,
-}
-
-impl Default for PipelineConfig {
+impl Default for Config {
     fn default() -> Self {
         Self {
-            profile: "desktop-gemma4".into(),
-            transcription: TranscriptionBackend::LlamaMtmd,
-            cleanup: CleanupBackend::None,
-            screen_context: ScreenContextMode::Screenshot,
+            speech: SpeechConfig::default(),
+            cleanup: CleanupConfig::default(),
+            ipc: IpcConfig::default(),
+            max_recording_secs: 600,
+            window: "murmur-window".into(),
+            llama_server: "llama-server".into(),
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum TranscriptionBackend {
-    WhisperCpp,
-    /// llama.cpp MTMD audio transcription for Gemma-style any-to-any models.
-    LlamaMtmd,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum CleanupBackend {
-    LlamaCpp,
-    FastLocal,
-    None,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ScreenContextMode {
-    None,
-    Ocr,
-    Screenshot,
-    OcrAndScreenshot,
-}
-
-impl ScreenContextMode {
-    pub fn includes_ocr(self) -> bool {
-        matches!(self, Self::Ocr | Self::OcrAndScreenshot)
-    }
-
-    pub fn includes_screenshot(self) -> bool {
-        matches!(self, Self::Screenshot | Self::OcrAndScreenshot)
-    }
+/// Where a model runs. Both kinds speak the OpenAI HTTP API, so the rest of
+/// Murmur doesn't need to know which one it has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Engine {
+    /// A GGUF file that Murmur runs itself with `llama_server`.
+    Local {
+        model: PathBuf,
+        /// The audio encoder. Speech models need one.
+        #[serde(default)]
+        mmproj: Option<PathBuf>,
+    },
+    /// Any OpenAI-style server, such as `http://desktop:8080/v1`.
+    Api {
+        url: String,
+        #[serde(default)]
+        model: String,
+        /// Name of the environment variable holding the key. The key itself
+        /// never goes in the config file.
+        #[serde(default)]
+        api_key_env: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct HotkeyConfig {
-    /// Hyprland bind key combo, e.g. "SUPER, Space"
-    pub bind: String,
-}
-
-impl Default for HotkeyConfig {
-    fn default() -> Self {
-        Self {
-            bind: "SUPER, Space".into(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AudioConfig {
-    /// Sample rate for ASR (whisper.cpp expects 16kHz)
-    pub sample_rate: u32,
-    /// Max recording duration in seconds (safety cap)
-    pub max_duration_secs: u32,
-}
-
-impl Default for AudioConfig {
-    fn default() -> Self {
-        Self {
-            sample_rate: 16000,
-            max_duration_secs: 120,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AsrConfig {
-    pub model_path: PathBuf,
-    /// Number of threads for whisper.cpp
-    pub threads: u32,
-    /// Use CUDA acceleration
-    pub cuda: bool,
-    /// Language hint (empty = auto-detect)
+#[serde(default, deny_unknown_fields)]
+pub struct SpeechConfig {
+    pub engine: Engine,
+    /// Language code. Empty lets the model detect it.
     pub language: String,
 }
 
-impl Default for AsrConfig {
+impl Default for SpeechConfig {
     fn default() -> Self {
         Self {
-            model_path: models_dir().join("ggml-large-v3-turbo.bin"),
-            threads: 4,
-            cuda: true,
-            language: String::new(),
+            engine: Engine::Local {
+                model: models_dir().join("cohere-transcribe-2.0-nano-Q8_0.gguf"),
+                mmproj: Some(models_dir().join("mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf")),
+            },
+            language: "en".into(),
         }
     }
 }
 
-pub fn data_dir() -> PathBuf {
-    std::env::var("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_default();
-            PathBuf::from(home).join(".local/share")
-        })
-        .join("murmur")
-}
-
-pub fn models_dir() -> PathBuf {
-    data_dir().join("models")
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LlmConfig {
-    /// Enables llama.cpp cleanup for split profiles. MTMD transcription still
-    /// loads this model whenever pipeline.transcription = "llama_mtmd".
+#[serde(default, deny_unknown_fields)]
+pub struct CleanupConfig {
+    /// False pastes the raw transcript.
     pub enabled: bool,
-    pub model_path: PathBuf,
-    /// Optional multimodal projector GGUF for llama.cpp MTMD image/audio input.
-    pub mmproj_path: Option<PathBuf>,
-    /// GPU layers to offload (-1 = all)
-    pub gpu_layers: i32,
-    /// Allow CPU llama.cpp inference without MURMUR_ALLOW_CPU_LLM.
-    pub allow_cpu: bool,
-    pub context_size: u32,
-    pub max_tokens: u32,
-    /// Override the model's baked chat template. Empty = use the GGUF template.
-    pub chat_template: String,
-    /// Wall-clock budget for cleanup before falling back to fast local cleanup.
-    pub cleanup_timeout_ms: u64,
-    /// Wall-clock budget for llama.cpp MTMD transcription.
-    pub transcription_timeout_ms: u64,
-    /// Worker threads for MTMD media preprocessing.
-    pub mtmd_threads: i32,
+    pub engine: Engine,
+    pub prompt: PromptFormat,
+    pub styling: Styling,
+    /// Paste the raw transcript if cleanup takes longer than this.
+    pub timeout_ms: u64,
 }
 
-impl Default for LlmConfig {
+impl Default for CleanupConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            model_path: models_dir().join("gemma-4-E4B-it.Q4_K_M.gguf"),
-            mmproj_path: Some(models_dir().join("gemma-4-E4B-it.mmproj-Q8_0.gguf")),
-            gpu_layers: -1,
-            allow_cpu: false,
-            context_size: 8192,
-            max_tokens: 192,
-            chat_template: String::new(),
-            cleanup_timeout_ms: 2500,
-            transcription_timeout_ms: 7000,
-            mtmd_threads: 4,
+            engine: Engine::Local {
+                model: models_dir().join("s1-mini-q4_k_m.gguf"),
+                mmproj: None,
+            },
+            prompt: PromptFormat::S1Mini,
+            styling: Styling::SemiFormal,
+            timeout_ms: 5000,
+        }
+    }
+}
+
+/// How to ask the cleanup model for its work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PromptFormat {
+    /// The fixed format "S1-mini" by "Superwhisper" was trained on.
+    S1Mini,
+    /// Written instructions for general chat models.
+    Chat,
+}
+
+/// The registers S1-mini knows. Any other value makes it produce nonsense.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Styling {
+    Casual,
+    SemiCasual,
+    SemiFormal,
+    Formal,
+}
+
+impl Styling {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Casual => "casual",
+            Self::SemiCasual => "semi-casual",
+            Self::SemiFormal => "semi-formal",
+            Self::Formal => "formal",
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ScreenConfig {
-    /// If false, skip screen OCR; ASR and LLM cleanup get no screen context.
-    pub enabled: bool,
-    pub detection_model_path: PathBuf,
-    pub recognition_model_path: PathBuf,
-    /// Capture only the focused Hyprland window instead of the whole monitor.
-    pub focused_window_only: bool,
-    /// Maximum OCR characters kept after whitespace cleanup.
-    pub max_chars: usize,
-    /// Time budget for the grim screencopy subprocess.
-    pub capture_timeout_ms: u64,
-    /// Time budget for OCR inference.
-    pub ocr_timeout_ms: u64,
-    /// Extra time to wait for OCR after ASR finishes.
-    pub completion_wait_ms: u64,
-    /// Downscale screenshot context before sending it to a vision model.
-    pub screenshot_max_width: u32,
-}
-
-impl Default for ScreenConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            detection_model_path: models_dir().join("text-detection.rten"),
-            recognition_model_path: models_dir().join("text-recognition.rten"),
-            focused_window_only: true,
-            max_chars: 1600,
-            capture_timeout_ms: 900,
-            ocr_timeout_ms: 5000,
-            completion_wait_ms: 250,
-            screenshot_max_width: 1280,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
-pub struct KnowledgeConfig {
-    /// Persist useful words/identifiers from successful insertions.
-    pub enabled: bool,
-    /// JSON file containing the local learned vocabulary.
-    pub vocabulary_path: PathBuf,
-    /// Maximum learned terms included in transcription context.
-    pub max_prompt_terms: usize,
-    /// Maximum vocabulary entries retained on disk.
-    pub max_entries: usize,
-    /// Minimum count before a term is eligible for prompt context.
-    pub min_count: u32,
-}
-
-impl Default for KnowledgeConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            vocabulary_path: data_dir().join("knowledge/vocabulary.json"),
-            max_prompt_terms: 64,
-            max_entries: 2000,
-            min_count: 1,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct OverlayConfig {
-    /// Style: pulse | waveform | spectrum | bar | none
-    pub style: OverlayStyle,
-    /// Path to a theme TOML file, or inline theme key from shipped themes
-    pub theme: String,
-    pub anchor: OverlayAnchor,
-    pub margin: OverlayMargin,
-    pub opacity: f32,
-    /// Play start/stop chimes
-    pub sounds: bool,
-}
-
-impl Default for OverlayConfig {
-    fn default() -> Self {
-        Self {
-            style: OverlayStyle::Pulse,
-            theme: "murmur".into(),
-            anchor: OverlayAnchor::BottomCenter,
-            margin: OverlayMargin::default(),
-            opacity: 0.92,
-            sounds: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum OverlayStyle {
-    Pulse,
-    Waveform,
-    Spectrum,
-    Bar,
-    None,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum OverlayAnchor {
-    TopLeft,
-    TopCenter,
-    TopRight,
-    BottomLeft,
-    BottomCenter,
-    BottomRight,
-    Center,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(default)]
-pub struct OverlayMargin {
-    pub top: i32,
-    pub bottom: i32,
-    pub left: i32,
-    pub right: i32,
-}
-
-impl Default for OverlayMargin {
-    fn default() -> Self {
-        Self {
-            top: 0,
-            bottom: 24,
-            left: 0,
-            right: 0,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct InjectConfig {
-    /// "wtype" | "clipboard" — wtype is tried first; clipboard is fallback
-    pub method: String,
-}
-
-impl Default for InjectConfig {
-    fn default() -> Self {
-        Self {
-            method: "wtype".into(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct IpcConfig {
     pub socket_path: PathBuf,
 }
 
 impl Default for IpcConfig {
     fn default() -> Self {
-        let runtime = std::env::var("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("/tmp"));
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+            .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
         Self {
             socket_path: runtime.join("murmur.sock"),
         }
     }
 }
 
+pub fn load() -> anyhow::Result<Config> {
+    let path = config_path();
+    if !path.exists() {
+        return Ok(Config::default());
+    }
+    let raw = std::fs::read_to_string(&path)?;
+    parse(&raw).with_context(|| format!("invalid config: {}", path.display()))
+}
+
+fn parse(raw: &str) -> anyhow::Result<Config> {
+    let mut cfg: Config = toml::from_str(raw)?;
+    for engine in [&mut cfg.speech.engine, &mut cfg.cleanup.engine] {
+        if let Engine::Local { model, mmproj } = engine {
+            expand_home(model);
+            if let Some(path) = mmproj {
+                expand_home(path);
+            }
+        }
+    }
+    expand_home(&mut cfg.window);
+    expand_home(&mut cfg.llama_server);
+    expand_home(&mut cfg.ipc.socket_path);
+    Ok(cfg)
+}
+
+pub fn config_path() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config").join("murmur/config.toml")
+}
+
+pub fn data_dir() -> PathBuf {
+    xdg("XDG_DATA_HOME", ".local/share").join("murmur")
+}
+
+pub fn models_dir() -> PathBuf {
+    data_dir().join("models")
+}
+
+fn xdg(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var).map_or_else(|| home().join(fallback), PathBuf::from)
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+fn expand_home(path: &mut PathBuf) {
+    if let Ok(rest) = path.strip_prefix("~") {
+        *path = home().join(rest);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn profile_overlay_can_clear_default_mmproj_path() {
-        let suffix = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock before unix epoch")
-            .as_nanos();
-        let temp = std::env::temp_dir().join(format!("murmur-config-test-{suffix}"));
-        let config_home = temp.join("config");
-        let data_home = temp.join("data");
-
-        let old_config_home = std::env::var_os("XDG_CONFIG_HOME");
-        let old_data_home = std::env::var_os("XDG_DATA_HOME");
-        let old_profile = std::env::var_os("MURMUR_PROFILE");
-
-        std::env::set_var("XDG_CONFIG_HOME", &config_home);
-        std::env::set_var("XDG_DATA_HOME", &data_home);
-        std::env::set_var("MURMUR_PROFILE", "local-split-test");
-
-        std::fs::create_dir_all(profiles_dir()).expect("create profile dir");
-        std::fs::write(config_path(), "[pipeline]\nprofile = \"desktop-gemma4\"\n")
-            .expect("write config");
-        std::fs::write(
-            profile_path("local-split-test"),
+    fn one_slot_can_move_to_an_api_without_touching_the_other() {
+        let cfg = parse(
             r#"
-[pipeline]
-transcription = "whisper_cpp"
-cleanup = "llama_cpp"
-screen_context = "ocr"
-
-[llm]
-model_path = "~/models/qwen.gguf"
-mmproj_path = ""
-"#,
+            [speech.engine]
+            kind = "api"
+            url = "http://desktop:8080/v1"
+            "#,
         )
-        .expect("write profile");
-
-        let cfg = load_or_default().expect("load config");
-        assert_eq!(cfg.pipeline.profile, "local-split-test");
-        assert_eq!(cfg.pipeline.transcription, TranscriptionBackend::WhisperCpp);
-        assert_eq!(cfg.pipeline.cleanup, CleanupBackend::LlamaCpp);
-        assert_eq!(cfg.pipeline.screen_context, ScreenContextMode::Ocr);
-        assert!(cfg.llm.model_path.ends_with("models/qwen.gguf"));
-        assert!(cfg.llm.mmproj_path.is_none());
-
-        restore_env("XDG_CONFIG_HOME", old_config_home);
-        restore_env("XDG_DATA_HOME", old_data_home);
-        restore_env("MURMUR_PROFILE", old_profile);
+        .unwrap();
+        assert!(
+            matches!(cfg.speech.engine, Engine::Api { ref url, .. } if url == "http://desktop:8080/v1")
+        );
+        assert!(matches!(cfg.cleanup.engine, Engine::Local { .. }));
+        assert_eq!(cfg.speech.language, "en");
     }
 
-    fn restore_env(key: &str, value: Option<std::ffi::OsString>) {
-        if let Some(value) = value {
-            std::env::set_var(key, value);
-        } else {
-            std::env::remove_var(key);
-        }
+    #[test]
+    fn typos_are_errors() {
+        assert!(parse("[cleanup]\nstyling = \"semiformal\"").is_err());
+        assert!(parse("[cleanup]\nstylin = \"formal\"").is_err());
     }
 }

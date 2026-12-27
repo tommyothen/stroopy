@@ -1,0 +1,56 @@
+//! Audio in, raw transcript out.
+
+use crate::{
+    audio::SAMPLE_RATE,
+    engine::{self, Client},
+};
+use anyhow::Result;
+use reqwest::multipart::{Form, Part};
+use serde::Deserialize;
+use std::io::Cursor;
+
+#[derive(Deserialize)]
+struct Transcription {
+    text: String,
+}
+
+pub async fn transcribe(client: &Client, wav: Vec<u8>, language: &str) -> Result<String> {
+    let mut form = Form::new()
+        .part(
+            "file",
+            Part::bytes(wav)
+                .file_name("audio.wav")
+                .mime_str("audio/wav")?,
+        )
+        .text("model", client.model().to_owned())
+        .text("response_format", "json")
+        .text("temperature", "0");
+    if !language.is_empty() {
+        form = form.text("language", language.to_owned());
+    }
+    let response = client
+        .post("audio/transcriptions")
+        .await?
+        .multipart(form)
+        .send()
+        .await?;
+    let reply: Transcription = engine::json(response).await?;
+    Ok(reply.text.trim().to_owned())
+}
+
+/// 16-bit mono WAV, which every transcription server accepts.
+pub fn to_wav(samples: &[f32]) -> Result<Vec<u8>> {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: SAMPLE_RATE as u32,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut bytes = Cursor::new(Vec::new());
+    let mut writer = hound::WavWriter::new(&mut bytes, spec)?;
+    for sample in samples {
+        writer.write_sample((sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16)?;
+    }
+    writer.finalize()?;
+    Ok(bytes.into_inner())
+}

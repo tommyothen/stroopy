@@ -1,215 +1,120 @@
-use anyhow::Result;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, Sample, SampleFormat, SizedSample};
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-use tokio::sync::oneshot;
+//! Records the default microphone through PipeWire.
+//!
+//! `pw-record` picks the device and converts it to what speech models expect.
 
-pub struct Recording {
-    /// 16kHz mono f32 PCM samples
-    pub samples: Vec<f32>,
-    pub duration_ms: u64,
+use anyhow::{bail, Context, Result};
+use std::{
+    process::Stdio,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    io::AsyncReadExt,
+    process::{Child, Command},
+    task::JoinHandle,
+};
+
+/// The rate speech models expect.
+pub const SAMPLE_RATE: usize = 16_000;
+
+/// Everything recorded so far, as 16 kHz mono.
+pub type Samples = Arc<Mutex<Vec<f32>>>;
+
+pub struct Microphone {
+    process: Child,
+    reader: JoinHandle<Result<()>>,
+    pub samples: Samples,
 }
 
-/// Ring buffer of the most-recent input samples, shared with the FFT/levels task.
-pub type LiveBuffer = Arc<Mutex<VecDeque<f32>>>;
-
-pub fn new_live_buffer(capacity: usize) -> LiveBuffer {
-    Arc::new(Mutex::new(VecDeque::with_capacity(capacity)))
-}
-
-/// Captures audio from the default input device until `stop_rx` fires.
-/// Returns 16kHz mono f32 PCM. If `live` is provided, recent samples are
-/// also pushed into it (capped at the VecDeque's capacity) for visualization.
-pub async fn record(
-    stop_rx: oneshot::Receiver<()>,
-    sample_rate: u32,
-    max_secs: u32,
-    live: Option<LiveBuffer>,
-) -> Result<Recording> {
-    let (tx, rx) = tokio::sync::oneshot::channel::<Result<Recording>>();
-    let rt = tokio::runtime::Handle::current();
-
-    std::thread::spawn(move || {
-        let result = record_blocking(stop_rx, sample_rate, max_secs, rt, live);
-        let _ = tx.send(result);
-    });
-
-    rx.await?
-}
-
-fn record_blocking(
-    stop_rx: oneshot::Receiver<()>,
-    sample_rate: u32,
-    max_secs: u32,
-    rt: tokio::runtime::Handle,
-    live: Option<LiveBuffer>,
-) -> Result<Recording> {
-    let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or_else(|| anyhow::anyhow!("No input device found"))?;
-
-    let supported = device
-        .supported_input_configs()?
-        .find(|c| c.channels() == 1 || c.channels() == 2)
-        .ok_or_else(|| anyhow::anyhow!("No supported input config"))?;
-
-    let target_rate: cpal::SampleRate = sample_rate.max(1);
-    let config = if supported.min_sample_rate() <= target_rate
-        && target_rate <= supported.max_sample_rate()
-    {
-        supported.with_sample_rate(target_rate)
-    } else {
-        supported.with_max_sample_rate()
-    };
-
-    let channels = config.channels() as usize;
-    let native_rate: u32 = config.sample_rate();
-    let sample_format = config.sample_format();
-    let stream_config = config.into();
-    let samples: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
-
-    let stream = match sample_format {
-        SampleFormat::I8 => {
-            build_input_stream::<i8>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        SampleFormat::I16 => {
-            build_input_stream::<i16>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        SampleFormat::I24 => build_input_stream::<cpal::I24>(
-            &device,
-            &stream_config,
-            channels,
-            &samples,
-            live.clone(),
-        )?,
-        SampleFormat::I32 => {
-            build_input_stream::<i32>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        SampleFormat::I64 => {
-            build_input_stream::<i64>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        SampleFormat::U8 => {
-            build_input_stream::<u8>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        SampleFormat::U16 => {
-            build_input_stream::<u16>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        SampleFormat::U24 => build_input_stream::<cpal::U24>(
-            &device,
-            &stream_config,
-            channels,
-            &samples,
-            live.clone(),
-        )?,
-        SampleFormat::U32 => {
-            build_input_stream::<u32>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        SampleFormat::U64 => {
-            build_input_stream::<u64>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        SampleFormat::F32 => {
-            build_input_stream::<f32>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        SampleFormat::F64 => {
-            build_input_stream::<f64>(&device, &stream_config, channels, &samples, live.clone())?
-        }
-        other => anyhow::bail!("Unsupported input sample format: {other:?}"),
-    };
-
-    stream.play()?;
-
-    let start = std::time::Instant::now();
-    let max_dur = std::time::Duration::from_secs(max_secs as u64);
-
-    // Block until stop signal or max duration
-    rt.block_on(async {
-        tokio::select! {
-            _ = stop_rx => {},
-            _ = tokio::time::sleep(max_dur) => {
-                tracing::warn!("Max recording duration reached");
-            }
-        }
-    });
-
-    drop(stream);
-
-    let duration_ms = start.elapsed().as_millis() as u64;
-    let raw = {
-        let mut guard = samples
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Audio sample buffer lock poisoned"))?;
-        std::mem::take(&mut *guard)
-    };
-
-    let resampled = if native_rate != target_rate {
-        resample_linear(&raw, native_rate, target_rate)
-    } else {
-        raw
-    };
-
-    Ok(Recording {
-        samples: resampled,
-        duration_ms,
-    })
-}
-
-fn build_input_stream<T>(
-    device: &cpal::Device,
-    config: &cpal::StreamConfig,
-    channels: usize,
-    samples: &Arc<Mutex<Vec<f32>>>,
-    live: Option<LiveBuffer>,
-) -> Result<cpal::Stream>
-where
-    T: Sample + SizedSample,
-    f32: FromSample<T>,
-{
-    let samples = Arc::clone(samples);
-    let stream = device.build_input_stream(
-        config,
-        move |data: &[T], _| {
-            let mono: Vec<f32> = data
-                .chunks(channels)
-                .map(|ch| ch.iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / channels as f32)
-                .collect();
-
-            if let Ok(mut recorded) = samples.lock() {
-                recorded.extend(mono.iter().copied());
-            }
-            if let Some(live) = &live {
-                if let Ok(mut buf) = live.lock() {
-                    let cap = buf.capacity();
-                    for s in mono {
-                        if buf.len() == cap {
-                            buf.pop_front();
-                        }
-                        buf.push_back(s);
-                    }
+impl Microphone {
+    pub fn open(max: Duration) -> Result<Self> {
+        let mut process = Command::new("pw-record")
+            .args(["--rate", "16000", "--channels", "1", "--format", "f32"])
+            .args(["--latency", "20ms", "--raw", "-"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .context("could not run pw-record")?;
+        let mut stdout = process.stdout.take().context("pw-record has no output")?;
+        let samples = Samples::default();
+        let sink = Arc::clone(&samples);
+        let max_samples = max.as_secs() as usize * SAMPLE_RATE;
+        let reader = tokio::spawn(async move {
+            let mut bytes = Vec::with_capacity(8192);
+            while stdout.read_buf(&mut bytes).await? > 0 {
+                let whole = bytes.len() / 4 * 4;
+                let mut samples = sink.lock().unwrap();
+                samples.extend(
+                    bytes[..whole]
+                        .chunks_exact(4)
+                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+                );
+                bytes.drain(..whole);
+                if samples.len() >= max_samples {
+                    return Ok(());
                 }
             }
-        },
-        |e| tracing::error!("Audio stream error: {}", e),
-        None,
-    )?;
-    Ok(stream)
+            bail!("the microphone stopped")
+        });
+        Ok(Self {
+            process,
+            reader,
+            samples,
+        })
+    }
+
+    /// True once the time limit is reached or the microphone has failed.
+    pub fn ended(&self) -> bool {
+        self.reader.is_finished()
+    }
+
+    pub async fn close(mut self) -> Result<Vec<f32>> {
+        // Interrupting pw-record makes it flush what it has already heard.
+        if let Some(pid) = self.process.id() {
+            unsafe { libc::kill(pid as i32, libc::SIGINT) };
+        }
+        let _ = tokio::time::timeout(Duration::from_millis(500), &mut self.reader).await;
+        let samples = std::mem::take(&mut *self.samples.lock().unwrap());
+        if samples.is_empty() {
+            bail!("the microphone sent no audio");
+        }
+        Ok(samples)
+    }
 }
 
-fn resample_linear(input: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
-    if from_rate == to_rate {
-        return input.to_vec();
+/// False for silence, steady background noise and accidental key presses, which
+/// speech models tend to turn into made-up words.
+pub fn has_speech(samples: &[f32]) -> bool {
+    const FRAME: usize = SAMPLE_RATE * 30 / 1000;
+    if samples.len() < SAMPLE_RATE / 5 {
+        return false;
     }
-    let ratio = from_rate as f64 / to_rate as f64;
-    let output_len = (input.len() as f64 / ratio).ceil() as usize;
-    let mut output = Vec::with_capacity(output_len);
-    for i in 0..output_len {
-        let src_pos = i as f64 * ratio;
-        let src_idx = src_pos as usize;
-        let frac = src_pos - src_idx as f64;
-        let a = input.get(src_idx).copied().unwrap_or(0.0);
-        let b = input.get(src_idx + 1).copied().unwrap_or(a);
-        output.push(a + (b - a) * frac as f32);
+    let mut loudness: Vec<f32> = samples
+        .chunks(FRAME)
+        .map(|frame| (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt())
+        .collect();
+    loudness.sort_by(f32::total_cmp);
+    let background = loudness[loudness.len() / 5];
+    let threshold = (background * 3.0).clamp(0.006, 0.025);
+    // At least 90 ms of sound that stands out.
+    loudness.iter().filter(|&&level| level > threshold).count() >= 3
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steady_noise_is_not_speech() {
+        assert!(!has_speech(&[0.004; SAMPLE_RATE * 3]));
     }
-    output
+
+    #[test]
+    fn a_short_burst_is_speech() {
+        let mut samples = vec![0.001; SAMPLE_RATE * 3];
+        samples[SAMPLE_RATE..SAMPLE_RATE * 3 / 2].fill(0.03);
+        assert!(has_speech(&samples));
+    }
 }

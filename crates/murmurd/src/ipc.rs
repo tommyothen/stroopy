@@ -1,137 +1,167 @@
-use anyhow::Result;
+//! The Unix socket that key bindings, the CLI and the recorder window use.
+
+use anyhow::{bail, Result};
 use murmur_core::ipc::{Command, Event};
 use std::path::Path;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixListener;
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::{UnixListener, UnixStream},
+    sync::{broadcast, mpsc, watch},
+};
+
+/// Both can be true: you can record while the last dictation is transcribed.
+#[derive(Clone, Copy, Default)]
+struct State {
+    recording: bool,
+    processing: bool,
+}
+
+impl State {
+    fn event(self) -> Event {
+        match self {
+            State {
+                recording: true, ..
+            } => Event::Recording,
+            State {
+                processing: true, ..
+            } => Event::Processing,
+            _ => Event::Idle,
+        }
+    }
+}
 
 pub struct IpcServer {
-    pub event_tx: broadcast::Sender<Event>,
-    state_tx: watch::Sender<Event>,
-    command_tx: mpsc::Sender<Command>,
+    events: broadcast::Sender<Event>,
+    state: watch::Sender<State>,
+    commands: mpsc::Sender<Command>,
 }
 
 impl IpcServer {
-    pub fn new(command_tx: mpsc::Sender<Command>) -> Self {
-        let (event_tx, _) = broadcast::channel(64);
-        let (state_tx, _) = watch::channel(Event::Idle);
+    pub fn new(commands: mpsc::Sender<Command>) -> Self {
         Self {
-            event_tx,
-            state_tx,
-            command_tx,
+            events: broadcast::channel(64).0,
+            state: watch::channel(State::default()).0,
+            commands,
         }
     }
 
-    pub fn clone_for_task(&self) -> Self {
-        Self {
-            event_tx: self.event_tx.clone(),
-            state_tx: self.state_tx.clone(),
-            command_tx: self.command_tx.clone(),
+    /// Refuses to take the socket from a daemon that is still running.
+    pub fn bind(&self, path: &Path) -> Result<UnixListener> {
+        if std::os::unix::net::UnixStream::connect(path).is_ok() {
+            bail!("murmurd is already running on {}", path.display());
         }
+        if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+        Ok(UnixListener::bind(path)?)
     }
 
-    pub async fn serve(&self, socket_path: &Path) -> Result<()> {
-        if let Some(parent) = socket_path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-
-        // Remove stale socket file
-        if socket_path.exists() {
-            std::fs::remove_file(socket_path)?;
-        }
-
-        let listener = UnixListener::bind(socket_path)?;
-        tracing::info!("IPC listening on {}", socket_path.display());
-
-        let event_tx = self.event_tx.clone();
-        let state_tx = self.state_tx.clone();
-        let command_tx = self.command_tx.clone();
+    pub async fn serve(&self, listener: UnixListener) {
         loop {
-            let (stream, _) = listener.accept().await?;
-            let event_rx = event_tx.subscribe();
-            let state_rx = state_tx.subscribe();
-            let command_tx = command_tx.clone();
-
-            tokio::spawn(async move {
-                let (reader, writer) = stream.into_split();
-                let (out_tx, mut out_rx) = mpsc::channel::<String>(64);
-                let initial_state = state_rx.borrow().clone();
-
-                let mut write_task = tokio::spawn(async move {
-                    let mut writer = writer;
-                    while let Some(line) = out_rx.recv().await {
-                        if writer.write_all(line.as_bytes()).await.is_err() {
-                            break;
-                        }
-                    }
-                });
-
-                // New overlay clients may connect after the Recording event was
-                // already emitted. Send the current state immediately so they
-                // can become visible before the next event arrives.
-                let _ = send_json_line(&out_tx, &initial_state).await;
-
-                let event_out_tx = out_tx.clone();
-                let mut event_task = tokio::spawn(async move {
-                    let mut event_rx = event_rx;
-                    loop {
-                        match event_rx.recv().await {
-                            Ok(event) => {
-                                if send_json_line(&event_out_tx, &event).await.is_err() {
-                                    break;
-                                }
-                            }
-                            Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                            Err(_) => break,
-                        }
-                    }
-                });
-
-                let read_out_tx = out_tx.clone();
-                let mut read_task = tokio::spawn(async move {
-                    let mut lines = BufReader::new(reader).lines();
-                    while let Ok(Some(line)) = lines.next_line().await {
-                        match serde_json::from_str::<Command>(&line) {
-                            Ok(Command::Status) => {
-                                let current = state_rx.borrow().clone();
-                                if send_json_line(&read_out_tx, &current).await.is_err() {
-                                    break;
-                                }
-                            }
-                            Ok(command @ (Command::Reload | Command::Stop)) => {
-                                if command_tx.send(command).await.is_err() {
-                                    tracing::warn!("IPC: command receiver dropped");
-                                }
-                            }
-                            Err(e) => tracing::warn!("IPC: bad command: {}", e),
-                        }
-                    }
-                });
-
-                // When either side closes, drop the other.
-                tokio::select! {
-                    _ = &mut read_task => {}
-                    _ = &mut event_task => {}
-                    _ = &mut write_task => {}
+            match listener.accept().await {
+                Ok((stream, _)) => {
+                    let events = self.events.subscribe();
+                    let first = self.state.borrow().event();
+                    tokio::spawn(client(stream, first, events, self.commands.clone()));
                 }
-                read_task.abort();
-                event_task.abort();
-                write_task.abort();
-            });
+                Err(error) => tracing::warn!("could not accept a client: {error}"),
+            }
         }
     }
 
-    pub fn emit(&self, event: Event) {
-        if !matches!(event, Event::AudioLevels { .. } | Event::ConfigReloaded) {
-            let _ = self.state_tx.send(event.clone());
-        }
-        let _ = self.event_tx.send(event);
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
+    pub fn set_recording(&self, on: bool) {
+        self.update(|state| state.recording = on);
+    }
+
+    pub fn set_processing(&self, on: bool) {
+        self.update(|state| state.processing = on);
+    }
+
+    /// Goes straight from recording to processing, with no idle moment between.
+    pub fn hand_over(&self) {
+        self.update(|state| {
+            state.recording = false;
+            state.processing = true;
+        });
+    }
+
+    fn update(&self, change: impl FnOnce(&mut State)) {
+        self.state.send_modify(change);
+        self.send(self.state.borrow().event());
+    }
+
+    pub fn send(&self, event: Event) {
+        // Fails only when no client is connected.
+        let _ = self.events.send(event);
+    }
+
+    pub fn error(&self, error: &anyhow::Error) {
+        tracing::error!("{error:#}");
+        self.send(Event::Error {
+            message: format!("{error:#}"),
+        });
     }
 }
 
-async fn send_json_line<T: serde::Serialize>(tx: &mpsc::Sender<String>, value: &T) -> Result<()> {
-    let mut line = serde_json::to_string(value)?;
-    line.push('\n');
-    tx.send(line).await?;
-    Ok(())
+async fn client(
+    stream: UnixStream,
+    first: Event,
+    mut events: broadcast::Receiver<Event>,
+    commands: mpsc::Sender<Command>,
+) {
+    let (reader, mut writer) = stream.into_split();
+    let mut lines = BufReader::new(reader).lines();
+    let mut next = Some(first);
+    // `murmur start` sends its command and leaves without reading any events,
+    // so a failed write must not stop us reading what it said.
+    let mut listening = true;
+    loop {
+        if let Some(event) = next.take() {
+            let Ok(mut line) = serde_json::to_string(&event) else {
+                continue;
+            };
+            line.push('\n');
+            listening = writer.write_all(line.as_bytes()).await.is_ok();
+        }
+        tokio::select! {
+            event = events.recv(), if listening => match event {
+                Ok(event) => next = Some(event),
+                Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => return,
+            },
+            line = lines.next_line() => {
+                let Ok(Some(line)) = line else { return };
+                match serde_json::from_str(&line) {
+                    Ok(command) => {
+                        if commands.send(command).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(error) => tracing::warn!("ignored a bad command: {error}"),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[tokio::test]
+    async fn a_command_arrives_after_its_sender_has_left() {
+        let (tx, mut commands) = mpsc::channel(1);
+        let (_events, rx) = broadcast::channel(1);
+        let (mut sender, daemon) = std::os::unix::net::UnixStream::pair().unwrap();
+        sender.write_all(b"{\"cmd\":\"start\"}\n").unwrap();
+        drop(sender);
+        daemon.set_nonblocking(true).unwrap();
+        client(UnixStream::from_std(daemon).unwrap(), Event::Idle, rx, tx).await;
+        assert_eq!(commands.recv().await, Some(Command::Start));
+    }
 }

@@ -1,58 +1,20 @@
 [package]
 name = "murmurd"
-description = "Murmur daemon — local voice typing engine"
+description = "Murmur daemon: record, transcribe, clean up, paste"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
-[[bin]]
-name = "murmurd"
-path = "src/main.rs"
-
 [dependencies]
 murmur-core = { workspace = true }
+anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-toml = { workspace = true }
-anyhow = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true }
-tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
-notify = { workspace = true }
-
-# Audio capture
-cpal = "0.17"
-
-# Hyprland IPC
-hyprland = "0.4.0-beta.3"
-
-# whisper.cpp bindings. Enable CUDA with `--features cuda`.
-whisper-rs = { version = "0.16", default-features = false }
-
-# Text injection via wtype (shelled out)
-# No crate needed — we shell to `wtype` and `wl-copy`
-
-# Spectrum analysis for the overlay
+hound = "3"
+libc = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 rustfft = "6"
-
-# Sound chimes (synthesized, no asset files)
-rodio = { version = "0.20", default-features = false }
-
-# llama.cpp text + MTMD audio/image inference
-llama-cpp-2 = { version = "0.1", default-features = false, features = ["mtmd"] }
-
-# Optional screen OCR for split/fallback profiles. Models (`text-detection.rten`,
-# `text-recognition.rten`) live in $XDG_DATA_HOME/murmur/models/ and are fetched
-# with `MURMUR_FETCH_SPLIT=1 scripts/fetch-models.sh`.
-ocrs = "0.12"
-rten = "0.24"
-image = "0.25"
-
-[build-dependencies]
-# whisper-rs links to libwhisper; build script handled by whisper-rs itself
-
-[features]
-default = []
-cuda = ["whisper-rs/cuda", "llama-cpp-2/cuda"]
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

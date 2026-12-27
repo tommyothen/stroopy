@@ -1,14 +1,12 @@
 [package]
 name = "murmur-core"
-description = "Shared types, config schema, and IPC protocol for Murmur"
+description = "Config and IPC types shared by the Murmur daemon and its clients"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
 [dependencies]
-serde = { workspace = true }
-serde_json = { workspace = true }
-toml = { workspace = true }
-thiserror = { workspace = true }
 anyhow = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }

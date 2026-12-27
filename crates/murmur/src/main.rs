@@ -1,0 +1,102 @@
+//! `murmur start` and `murmur stop` are what the push-to-talk key runs.
+
+use anyhow::{bail, Context, Result};
+use clap::{Parser, Subcommand};
+use murmur_core::{
+    config,
+    ipc::{Command, Event},
+};
+use std::path::PathBuf;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
+    net::UnixStream,
+};
+
+#[derive(Parser)]
+#[command(version, about = "Local voice typing")]
+struct Cli {
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Start recording
+    Start,
+    /// Stop recording and paste the text
+    Stop,
+    /// Start or stop recording
+    Toggle,
+    /// Throw the current recording away
+    Cancel,
+    /// Print the text in a WAV file
+    Transcribe { path: PathBuf },
+    /// Print daemon events as JSON lines until interrupted
+    Watch,
+    /// Check the config file and print every setting
+    Config,
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
+    match Cli::parse().command {
+        Action::Start => send(Command::Start).await.map(drop),
+        Action::Stop => send(Command::Stop).await.map(drop),
+        Action::Toggle => send(Command::Toggle).await.map(drop),
+        Action::Cancel => send(Command::Cancel).await.map(drop),
+        Action::Transcribe { path } => transcribe(path).await,
+        Action::Watch => watch().await,
+        Action::Config => {
+            println!("{:#?}", config::load()?);
+            Ok(())
+        }
+    }
+}
+
+async fn connect() -> Result<UnixStream> {
+    let path = config::load()?.ipc.socket_path;
+    UnixStream::connect(&path)
+        .await
+        .with_context(|| format!("murmurd is not running ({})", path.display()))
+}
+
+/// Returns the events that follow the command.
+async fn send(command: Command) -> Result<Lines<BufReader<UnixStream>>> {
+    let mut stream = connect().await?;
+    let mut line = serde_json::to_string(&command)?;
+    line.push('\n');
+    stream.write_all(line.as_bytes()).await?;
+    Ok(BufReader::new(stream).lines())
+}
+
+async fn transcribe(path: PathBuf) -> Result<()> {
+    let path = path
+        .canonicalize()
+        .with_context(|| path.display().to_string())?;
+    let mut events = send(Command::Transcribe { path }).await?;
+    while let Some(line) = events.next_line().await? {
+        match serde_json::from_str(&line)? {
+            Event::Done {
+                text,
+                raw,
+                speech_ms,
+                cleanup_ms,
+            } => {
+                println!("{text}");
+                eprintln!("\nheard: {raw}\nspeech {speech_ms} ms, cleanup {cleanup_ms} ms");
+                return Ok(());
+            }
+            Event::Error { message } => bail!(message),
+            _ => {}
+        }
+    }
+    bail!("murmurd stopped")
+}
+
+async fn watch() -> Result<()> {
+    let mut events = BufReader::new(connect().await?).lines();
+    while let Some(line) = events.next_line().await? {
+        println!("{line}");
+    }
+    Ok(())
+}

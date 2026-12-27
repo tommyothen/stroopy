@@ -1,0 +1,134 @@
+/// The recorder window. murmurd starts it and writes its events to stdin, one
+/// JSON object per line. It exits when stdin closes.
+namespace window
+
+const W: f32 = 540.0
+const H: f32 = 132.0
+const EV_INPUT: u32 = 4096u32
+const FRAME_MS: u64 = 16u64
+/// How much the window fades in or out per frame.
+const FADE: f32 = 0.14
+/// How long an error stays up, in seconds.
+const ERROR_SECS: f32 = 4.0
+
+@derive(Eq, Show, Copy)
+pub enum Msg { Quit }
+
+@derive(Eq, Show, Copy)
+enum Phase { Hidden, Listening, Working, Failed }
+
+struct App { phase: Phase = Phase.Hidden, fade: f32 = 0.0, error: str = "", image: ui.ImageId = ui.ImageId.none() }
+
+@derive(std.Json)
+struct Event { event: str, bands: Option<Vec<f32>> = Option.None, message: Option<str> = Option.None }
+
+fn draw(s: App, mut v: ui.View<Msg>) {
+    let panel = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, 1.0)), radius: 32.0, clip_children: true, opacity: s.fade
+    })
+    v.col("panel", ui.Box { h: .Fill, justify: .Center, align: .Center, style: panel }) { v =>
+        if s.phase == Phase.Failed {
+            v.text("error", s.error, v.style(ui.Style { pad: ui.Insets.all(24.0), color: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 1.0)) }))
+        } else {
+            v.image("silk", ui.Size { w: W, h: H }, s.image)
+        }
+    }
+}
+
+fn on(mut _s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Quit => cmds.quit() }
+    cmds
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost, ui.WaylandHost } { run() } }
+
+fn run() -> u8 needs { std.sys.Stdio, ui.WindowHost, ui.WaylandHost } {
+    let sh = ui.Window.open_layer(W, H, "Murmur", .Dark, .OverlayHud { ignores_mouse: true }, ui.WaylandOptions {
+        bottom: .Some(48), keyboard: .None
+    })
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    sh.set_visible(false)
+    let app = App {}
+    let scale = sh.ui_scale()
+    let silk = window.silk.Silk.new((W * scale).to_u64(), (H * scale).to_u64())
+    let scene = ui.Scene.open<Msg>(64, W, H)
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(16, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let text = ui.OutlineText { advance: 8.5 }
+    let .Some(wake) = sh.watch_fd(0i32, EV_INPUT) else { return 3u8 }
+    defer wake.close()
+    let input = std.bytes.Bytes.new()
+    let start = ui.WindowHost.now_ns()
+    let failed_at: f32 = 0.0
+    let shown = false
+    let open = true
+    while open {
+        for i in 0u64..16u64 { ev[i].kind = 0u32 }
+        open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 16u64)
+            // Hidden, it sleeps until murmurd writes something.
+            sh.poll_inputs_with(if shown { FRAME_MS } else { 60000u64 }, mut into, mut scene, mut app, text, draw, on)
+        }
+        let t = ((ui.WindowHost.now_ns() - start) / 1000u64).to_f32() / 1000000.0
+        let ready = false
+        for i in 0u64..16u64 { if ev[i].kind == EV_INPUT { ready = true } }
+        if ready {
+            let n = std.sys.Stdio.read_in(mut input) catch { _ => 0u64 }
+            if n == 0u64 { return 0u8 }
+            if read_events(mut input, mut app, mut silk) { failed_at = t }
+            let _ = wake.rearm()
+        }
+        if app.phase == Phase.Failed && t - failed_at > ERROR_SECS { app.phase = Phase.Hidden }
+
+        let up = !(app.phase == Phase.Hidden)
+        app.fade = if up { std.num.min<f32>(1.0, app.fade + FADE) } else { std.num.max<f32>(0.0, app.fade - FADE) }
+        if up && !shown { shown = true; sh.set_visible(true) }
+        if !up && shown && app.fade == 0.0 { shown = false; sh.set_visible(false) }
+        if !shown { continue }
+
+        silk.draw(t, !(app.phase == Phase.Listening))
+        app.image = sh.replace_image(app.image, silk.pixels.view_of(), silk.w, silk.h)
+        scene.invalidate()
+        let kind = scene.step_with(app, mut sh, text, draw)
+        if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut scene, kind, true) }
+    }
+    0u8
+}
+
+/// Applies every complete line in `input` and keeps the rest. True if one was an error.
+fn read_events(mut input: std.bytes.Bytes, mut app: App, mut silk: window.silk.Silk) -> bool {
+    let failed = false
+    let from: u64 = 0u64
+    let rest = std.bytes.Bytes.new()
+    let all = input.view_of()
+    for i in 0u64..all.len {
+        if all[i] == '\n' {
+            if parse(all[from..i]) is .Some(e) { if apply(e, mut app, mut silk) { failed = true } }
+            from = i + 1u64
+        }
+    }
+    rest.push_bytes(all[from..all.len])
+    input = move rest
+    failed
+}
+
+fn parse(line: [u8]) -> Option<Event> {
+    try { Option<Event>.Some(std.json.decode_bytes<Event>(line)?) } catch { std.json.Bad { .. } => .None }
+}
+
+fn apply(e: Event, mut app: App, mut silk: window.silk.Silk) -> bool {
+    if e.event == "levels" {
+        if e.bands is .Some(bands) { silk.hear(bands.view_of()) }
+    } else if e.event == "recording" {
+        app.phase = Phase.Listening
+    } else if e.event == "processing" {
+        app.phase = Phase.Working
+    } else if e.event == "error" {
+        app.phase = Phase.Failed
+        app.error = (e.message ?? "Something went wrong").clone()
+        return true
+    } else if e.event == "idle" && !(app.phase == Phase.Failed) {
+        app.phase = Phase.Hidden
+    }
+    false
+}
