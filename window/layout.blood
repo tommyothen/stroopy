@@ -72,10 +72,20 @@ fn draw(s: App, mut v: ui.View<Msg>) {
     let (w, h) = (v.width(), v.height())
     let edge = clamp(w * 0.04, 14.0, 80.0)
     v.stack("root", ui.Box.fill()) { v =>
+        if !s.dark {
+            let (from, to) = match s.page {
+                .Words => (ink(0xcddcfc), ink(0xf9b5be))
+                .Sounds => (ink(0xf8a4ac), ink(0xffd291))
+                .Models => (ink(0xffc280), ink(0xf6ab95))
+                _ => (ink(0xffc6a9), ink(0xefa2b8))
+            }
+            let st = v.style(ui.Style { bg: .Some(from), gradient: .Some(ui.Gradient { from, to }) })
+            v.rect("sun", ui.Box { h: .Fill, style: st })
+        }
         v.image("background", ui.Size { w, h }, s.background)
         if s.page == Page.Models || s.page == Page.Words || s.page == Page.Sounds {
             v.col("ribbon", ui.Box { h: .Fill, justify: .Center }) { v =>
-                v.image("silk", ui.Size { w, h: h * 0.64 }, s.silk)
+                v.image("silk", ui.Size { w, h: std.num.min<f32>(h * 0.64, w * 0.7) }, s.silk)
             }
         }
         v.col("app", ui.Box { h: .Fill, pad: ui.Insets.xy(edge, 0.0) }) { v =>
@@ -113,12 +123,49 @@ fn sky(mut sh: ui.Window, id: ui.ImageId, dark: bool) -> ui.ImageId needs { ui.W
                 let b = v - u * 0.18
                 let pane = std.num.min<f32>(std.num.min<f32>(a - 0.19, 0.88 - a), std.f32.abs(a - 0.54) - 0.018)
                 let light = clamp(0.5 + 65.0 * std.num.min<f32>(pane, std.num.min<f32>(std.f32.abs(b - 0.22), std.f32.abs(b - 0.72)) - 0.03), 0.0, 1.0) * 0.68
-                let t = 0.36 * u + 0.64 * v
-                out[k] = clamp(252.0 - 14.0 * t + 12.0 * light + noise, 0.0, 255.0).to_u8()
-                out[k + 1] = (195.0 - 37.0 * t + (45.0 + 37.0 * t) * light + noise).to_u8()
-                out[k + 2] = (158.0 + 24.0 * t + (56.0 - 24.0 * t) * light + noise).to_u8()
+                out[k] = 255
+                out[k + 1] = 244
+                out[k + 2] = 219
+                out[k + 3] = (light * 255.0 + noise).to_u8()
             }
         }
     }
     sh.replace_image(id, out.view_of(), w, h)
+}
+
+/// The three much wider folds of the stationary illustration in an empty note.
+fn thread(mut sh: ui.Window) -> ui.ImageId needs { ui.WindowHost } {
+    let w: u64 = 1440
+    let h: u64 = 240
+    let out = std.buf.filled<u8>(w * h * 4, 0)
+    let phase: [f32; 3] = [0.98, 2.60, 5.12]
+    let turns: [f32; 3] = [1.35, 1.02, 1.24]
+    let dye: [[f32; 3]; 3] = [[57.0, 97.0, 250.0], [237.0, 23.0, 167.0], [255.0, 79.0, 49.0]]
+    for x in 0..w {
+        let u = x.to_f32() / w.to_f32()
+        let reach = 0.397 * std.f32.pow(std.f32.sin(3.1415926 * u), 0.65)
+        let a = u * 6.283185
+        for i in 0u64..3u64 {
+            let centre = 0.5 + 0.047 * std.f32.sin(a + phase[i])
+            for j in 0u64..76u64 {
+                let f = j.to_f32() / 75.0
+                let angle = a * turns[i] + phase[i] + f * 1.43
+                let y = (centre + reach * (0.29 + 0.8 * f) * std.f32.sin(angle)) * h.to_f32()
+                let shine = std.f32.pow(std.f32.abs(std.f32.cos(angle + 0.54)), 14.0)
+                for k in y.to_u64() - 1..y.to_u64() + 2 {
+                    let at = (k * w + x) * 4
+                    let coverage = clamp(1.5 - std.f32.abs(k.to_f32() - y), 0.0, 1.0)
+                    let alpha = coverage * (if j == 75 { 0.84 } else { 0.13 + f * f * 0.21 })
+                    let old = out[at + 3].to_f32() / 255.0 * (1.0 - alpha)
+                    if alpha == 0.0 { continue }
+                    for c in 0u64..3u64 {
+                        let color = dye[i][c] + (255.0 - dye[i][c]) * shine * 0.43
+                        out[at + c] = ((out[at + c].to_f32() * old + color * alpha) / (old + alpha)).to_u8()
+                    }
+                    out[at + 3] = ((old + alpha) * 255.0).to_u8()
+                }
+            }
+        }
+    }
+    sh.upload_image(out.view_of(), w, h)
 }

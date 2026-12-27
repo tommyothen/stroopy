@@ -1,0 +1,27 @@
+namespace window.settings
+
+fn event(move kind: ui.InputKind) -> ui.InputEvent {
+    ui.InputEvent { kind: move kind, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 500.0, 80.0), mods: ui.Mods {}, time_ns: 0 }
+}
+
+test "a split notebook, composition over a selection and two commits" {
+    let app = App { demo: window.demo.Demo.new(1.0) }
+    let input = std.bytes.Bytes.new()
+    input.push_str("{\"kind\":\"notes\",\"notes\":[{\"id\":9,\"title\":\"Walk\",")
+    assert !read_lines(mut input, 0, mut app)
+    let from = input.view_of().len
+    input.push_str("\"when\":\"09:00\",\"text\":\"By the sea\"}]}\n{\"kind\":\"theme\",\"dark\":false}\n")
+    assert read_lines(mut input, from, mut app)
+    assert !app.dark && app.active == 1
+    app.notes[0].sel = ui.doc.Selection { anchor: 6, caret: 3 }
+    app.input(0, event(.Composing { text: "a", caret: 1 }))
+    assert app.notes[0].display() == "By a sea"
+    assert app.notes[0].doc.text() == "By the sea" && app.outbox.is_empty()
+    app.input(0, event(.Text { text: "a" }))
+    app.input(0, event(.Text { text: " blue" }))
+    assert app.outbox.len() == 2
+    assert app.outbox[0].to == "By a sea" && app.outbox[1].to == "By a blue sea"
+    assert app.outbox[1].id == 9
+    app.input(1, event(.Text { text: "Next\nnote" }))
+    assert app.outbox[2].id == 10 && app.outbox[2].to == "Next\nnote"
+}

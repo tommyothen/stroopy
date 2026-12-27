@@ -9,11 +9,14 @@ fn inset(w: f32) -> f32 { clamp(0.0325 * w, 18.0, 68.0) }
 fn prepare(mut s: App, mut scene: ui.Scene<Msg>, sh: ui.Window) needs { ui.WindowHost } {
     if s.notes.is_empty() { return }
     let w = scene.vp().w
+    let first = s.notes.len() == 1 && scene.vp().h > 560.0
     let width = w - 2.0 * (clamp(0.04 * w, 14.0, 80.0) + inset(w)) - gutter(w) - 8.0
     for n in mut s.notes {
         if n.deleted { continue }
         let empty = n.id == 0 && n.marked.is_empty()
-        let size = if empty { clamp(w * 0.028, 29.0, 52.0) } else { clamp(w * 0.015, 18.0, 29.0) }
+        let size = if empty && first { clamp(w * 0.055, 32.0, 92.0) }
+            else if empty { clamp(w * 0.028, 29.0, 52.0) }
+            else { clamp(w * 0.015, 18.0, 29.0) }
         if n.wrap(sh, width, size, if n.id != 0 && n.title.value.is_empty() { BOLD } else { REG }) {
             // Input probes can have staged a draw before the new lines existed.
             scene.invalidate()
@@ -69,16 +72,22 @@ fn writing(s: App, n: Note, i: u64, mut v: ui.View<Msg>, p: Palette) {
     let text = n.display()
     let h = n.leading()
     let empty = text.is_empty() && n.id == 0
+    let first = empty && s.notes.len() == 1
     let focused = s.active == i && s.writing
     let style = label(mut v, n.size, n.face, p.text)
-    v.col("editor", ui.Box { min_h: if empty { clamp(v.height() * 0.17, 128.0, 185.0) } else { h } }) { v =>
+    let high = if first && v.height() > 560.0 { v.height() * 0.58 }
+        else if empty { clamp(v.height() * 0.17, 128.0, 185.0) } else { h }
+    if first && v.height() > 560.0 { v.spacer("above", .Fill, .Fixed(v.height() * 0.06)) }
+    v.col("editor", ui.Box { min_h: high }) { v =>
         if focused && !n.lines.is_empty() {
             let _ = v.paint_rect(ui.PaintRect { at: n.cursor_rect(), fill: p.accent })
         }
         if empty {
             v.text_box("hint", "Start a note", .Fill, .Fixed(h), label(mut v, n.size, REG, p.quiet))
-            if n.marked.is_empty() && s.state != "recording" {
-                v.image("still", ui.Size { w: n.width, h: clamp(v.height() * 0.105, 75.0, 115.0) }, s.silk)
+            if s.state != "recording" {
+                let width = std.num.min<f32>(n.width, if first { 1100.0 } else { 720.0 })
+                v.spacer("gap", .Fill, .Fixed(9.0))
+                v.image("still", ui.Size { w: width, h: std.num.min<f32>(width * 0.23, clamp(high * 0.55, 65.0, 225.0)) }, s.silk)
             }
         } else {
             for j in 0..n.lines.len() {
@@ -113,7 +122,7 @@ fn writing(s: App, n: Note, i: u64, mut v: ui.View<Msg>, p: Palette) {
 }
 
 fn tools(s: App, i: u64, mut v: ui.View<Msg>, p: Palette) {
-    let small = v.width() < 750.0
+    let small = v.width() <= 750.0
     let size = clamp(v.width() * 0.012, 15.0, 19.0)
     let n = s.notes[i]
     v.row("tools", ui.Box { h: .Fixed(if v.height() < 560.0 { 40.0 } else { 56.0 }), align: .Center, gap: 8.0 }) { v =>
@@ -170,12 +179,16 @@ fn entry(s: App, i: u64, mut v: ui.View<Msg>, p: Palette) {
                     v.text_field("title", "Title", n.title, ui.FieldSpec { h: .Fixed(n.size * 1.55), style: st }) { move change => Msg.Title { i, change: move change } }
                 }
                 writing(s, n, i, mut v, p)
+                if s.notes.len() == 1 && n.id == 0 && n.marked.is_empty() {
+                    v.text_box("privacy", "Only notes you type or dictate here are saved on this computer.", .Fill, .Fixed(26.0), label(mut v, 13.0, REG, p.quiet))
+                }
             }
         }
     }
 }
 
 fn notes(s: App, mut v: ui.View<Msg>, p: Palette) {
+    if s.notes.is_empty() { return }
     let w = v.width()
     let h = v.height()
     let query = std.text.lower(s.find.value.trim())

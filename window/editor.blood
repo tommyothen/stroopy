@@ -127,7 +127,7 @@ fn Note.put(mut n: Note, move text: str) -> bool {
 fn Note.key(mut n: Note, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let k = n.sel.caret
     let ctrl = mods.ctrl || mods.cmd
-    if ctrl && key is .Char { ch } {
+    if ctrl && key is .Char { ch } && ch < 128 {
         let c = std.text.ascii_lower(ch.to_u8())
         if c == 'a' { n.sel = ui.doc.Selection { caret: n.doc.len() } }
         if c == 'z' { return n.edit(if mods.shift { .Redo } else { .Undo }) }

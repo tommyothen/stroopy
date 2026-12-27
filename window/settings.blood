@@ -104,7 +104,7 @@ fn App.input(mut s: App, i: u64, move e: ui.InputEvent) {
         }
         .Text { text } => { changed = s.notes[i].put(move text) }
         .Key { key, .. } => {
-            if (e.mods.cmd || e.mods.ctrl) && key is .Char { ch } {
+            if (e.mods.cmd || e.mods.ctrl) && key is .Char { ch } && ch < 128 {
                 let c = std.text.ascii_lower(ch.to_u8())
                 if c == 'v' { s.paste = true }
                 let n = s.notes[i]
@@ -188,8 +188,8 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
     let _ = sh.font(BOLD, "$dir/Onest-Medium.ttf", 1)
     let scale = std.num.max<f32>(1.0, sh.ui_scale())
     let app = App { demo: window.demo.Demo.new(scale) }
-    app.mark = still(mut sh, 84, 32)
-    app.silk = still(mut sh, 960, 180)
+    app.mark = mark(mut sh, scale)
+    app.silk = thread(mut sh)
     let scene = ui.Scene.open<Msg>(2048, 900.0, 640.0)
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
     let text = ui.OutlineText { advance: 8.5 }
@@ -201,7 +201,8 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
     let open = true
     while open && !scene.quit {
         for i in 0u64..32u64 { ev[i].kind = 0u32 }
-        let busy = !(scene.pending is ui.engine.FrameKind.Idle) || scene.eph.scroll_busy(scene.now_ns) || (app.demo.running && app.page == Page.Recorder)
+        let busy = !(scene.pending is ui.engine.FrameKind.Idle) || scene.eph.scroll_busy(scene.now_ns)
+            || (app.demo.running && app.page == Page.Recorder)
         open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
             sh.poll_inputs_with(if busy { 16u64 } else { 60000u64 }, mut into, mut scene, mut app, text, draw, on)
@@ -261,7 +262,8 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
     0u8
 }
 
-fn still(mut sh: ui.Window, w: u64, h: u64) -> ui.ImageId needs { ui.WindowHost } {
+fn mark(mut sh: ui.Window, scale: f32) -> ui.ImageId needs { ui.WindowHost } {
+    let (w, h) = ((84.0 * scale).to_u64(), (32.0 * scale).to_u64())
     let silk = window.silk.Silk.bare(w, h)
     let bands: [f32; 5] = [0.9, 0.85, 0.95, 0.85, 0.8]
     silk.hear(bands[0u64..5u64])
