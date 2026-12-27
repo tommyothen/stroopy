@@ -235,7 +235,6 @@ Ansible
 Nginx = engine x, enginex, n g i n x
 HAProxy
 Traefik
-Caddy
 Let's Encrypt
 WireGuard = wire guard
 OpenVPN

@@ -460,6 +460,7 @@ mod tests {
             "You could've at least sent a message to my cursor.",
             "Go and get the rust off that, then we can react.",
             "She wore a red hat by the lily pond.",
+            "Put the tea caddy back on the shelf.",
         ] {
             assert_eq!(built_in(&VocabularyConfig::default(), &[], text), text);
         }
