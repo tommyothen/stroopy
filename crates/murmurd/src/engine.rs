@@ -6,7 +6,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use murmur_core::{config::Engine, COMMAND};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::process::{Child, Command};
@@ -100,12 +100,33 @@ impl Client {
             }
         }
 
+        let started = Instant::now();
+        // Working out whether it fits takes up to half a second, and it nearly
+        // always does. If not, it gets to use what room there is.
+        let server = match self.start(model, mmproj.as_ref(), "off").await {
+            Ok(server) => server,
+            Err(error) => {
+                tracing::warn!("{error:#}, trying again with less graphics memory");
+                self.start(model, mmproj.as_ref(), "on").await?
+            }
+        };
+        tracing::info!(
+            "loaded {} in {:.1}s",
+            model.display(),
+            started.elapsed().as_secs_f32()
+        );
+        let url = server.url();
+        *slot = Some(server);
+        Ok(url)
+    }
+
+    async fn start(&self, model: &Path, mmproj: Option<&PathBuf>, fit: &str) -> Result<Server> {
         // Ask the kernel for a free port, then hand it to the server.
         let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
         let mut command = Command::new(&self.llama_server);
         command
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
-            .args(["--parallel", "1", "--jinja"])
+            .args(["--parallel", "1", "--jinja", "--fit", fit])
             .args(["--ctx-size", &self.context.to_string()])
             // The scratch space grows with this. 512 for 4096 is its own default.
             .args(["--ubatch-size", &(self.context / 8).to_string()])
@@ -127,7 +148,6 @@ impl Client {
                 },
             );
         }
-        let started = Instant::now();
         let child = command.spawn().with_context(|| {
             format!(
                 "could not run {} (install llama.cpp, which it comes with)",
@@ -136,14 +156,7 @@ impl Client {
         })?;
         let mut server = Server { child, port };
         self.wait_until_ready(&mut server).await?;
-        tracing::info!(
-            "loaded {} in {:.1}s",
-            model.display(),
-            started.elapsed().as_secs_f32()
-        );
-        let url = server.url();
-        *slot = Some(server);
-        Ok(url)
+        Ok(server)
     }
 
     async fn wait_until_ready(&self, server: &mut Server) -> Result<()> {

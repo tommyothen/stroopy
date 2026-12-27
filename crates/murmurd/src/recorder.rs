@@ -111,14 +111,13 @@ impl Models {
         let transcriber = Arc::clone(&self.transcriber);
         let (cleanup, sounds) = (Arc::clone(&self.cleanup), Arc::clone(&self.sounds));
         tokio::spawn(async move {
-            // On its own first, so words show up as soon as they can.
+            // One at a time in the order they're needed, as they'd slow each other
+            // down and words should show up as soon as they can.
             let _ = transcriber.speech.warm_up().await;
-            let tidy = async {
-                if tidy {
-                    let _ = cleanup.warm_up().await;
-                }
-            };
-            let _ = tokio::join!(tidy, sounds.load());
+            let _ = sounds.load().await;
+            if tidy {
+                let _ = cleanup.warm_up().await;
+            }
         });
     }
 

@@ -9,7 +9,7 @@ use crate::{
     notes::{Notes, Shown},
     theme::Theme,
 };
-use anyhow::{bail, Context, Result};
+use anyhow::{ensure, Context, Result};
 use murmur_core::{
     config::{
         self, models_dir, Config, Engine, Place, Position, Size, SoundText, VocabularyConfig,
@@ -121,12 +121,42 @@ enum Change {
 pub async fn run() -> Result<()> {
     let (saved, mut saves) = mpsc::unbounded_channel();
     let Some(mut notes) = Notes::open(saved)? else {
-        bail!("it's already open");
+        ensure!(show_open_window().await, "it's already open");
+        return Ok(());
     };
     let outcome = show(&mut notes, &mut saves).await;
     // The window has gone, but this stays until every note is on disk.
     notes.close();
     outcome
+}
+
+/// Brings the window that's already open to you. False if it can't be found, or
+/// this isn't Hyprland.
+async fn show_open_window() -> bool {
+    #[derive(Deserialize)]
+    struct Client {
+        address: String,
+        pid: i32,
+    }
+    async fn hyprctl(args: [&str; 2]) -> Option<Vec<u8>> {
+        let output = process::Command::new("hyprctl").args(args).output().await;
+        output.ok().map(|output| output.stdout)
+    }
+    // The window doesn't name itself, but only ours are started by `murmur`.
+    let ours = |client: &Client| {
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", client.pid)).ok()?;
+        let parent = stat.rsplit_once(") ")?.1.split(' ').nth(1)?.to_owned();
+        let name = std::fs::read_to_string(format!("/proc/{parent}/comm")).ok()?;
+        Some(name.trim() == "murmur")
+    };
+    let clients = hyprctl(["clients", "-j"]).await.unwrap_or_default();
+    let clients: Vec<Client> = serde_json::from_slice(&clients).unwrap_or_default();
+    let Some(window) = clients.iter().find(|client| ours(client) == Some(true)) else {
+        return false;
+    };
+    let focus = format!("hl.dsp.focus({{ window = 'address:{}' }})", window.address);
+    let said = hyprctl(["dispatch", &focus]).await.unwrap_or_default();
+    said.starts_with(b"ok")
 }
 
 async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> Result<()> {
