@@ -44,6 +44,8 @@ pub async fn run(cfg: Config) -> Result<()> {
     let jobs = worker::spawn(cfg, Arc::clone(&ipc)).await?;
     let mut terminate = signal(SignalKind::terminate())?;
     let mut tick = tokio::time::interval(LEVEL_INTERVAL);
+    // Ticks missed while idle would otherwise all fire when recording starts.
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut take: Option<Take> = None;
     tracing::info!("ready");
 
