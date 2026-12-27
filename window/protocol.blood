@@ -22,9 +22,9 @@ struct SavedNote { id: u64, text: str, title: str, when: str }
 struct Notebook { notes: Vec<SavedNote> }
 @derive(std.Json)
 struct Label { id: u64, title: str, when: str }
-@derive(std.Json)
+@derive(std.Json, Copy)
 struct Theme { dark: bool }
-@derive(std.Json)
+@derive(std.Json, Copy)
 struct Saved { ok: bool }
 @derive(std.Json)
 struct State { now: str }

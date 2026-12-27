@@ -36,6 +36,7 @@ struct App {
     find: ui.TextField = ui.TextField {}
     notes: Vec<Note> = []
     active: u64 = 0
+    editing_result: Option<u64> = .None
     highest: u64 = 0
     removed: Option<u64> = .None
     saved: bool = true
@@ -60,6 +61,7 @@ fn App.fresh(mut s: App) {
     if s.notes.is_empty() || s.notes[s.notes.len() - 1].id != 0 { s.notes.push(Note {}) }
     s.active = s.notes.len() - 1
     s.find.set("")
+    s.editing_result = .None
     s.focus = true
     s.reset = true
 }
@@ -70,6 +72,7 @@ fn App.changed(mut s: App, i: u64) {
         s.highest += 1
         s.notes[i].id = s.highest
     }
+    if !s.find.value.is_empty() { s.editing_result = .Some(i) }
     s.outbox.push(Change { change: "note", id: s.notes[i].id, to: s.notes[i].doc.to_str() })
     s.reveal = true
 }
@@ -141,10 +144,16 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Fresh => s.fresh()
         .Focus(id) => cmds.focus(id)
-        .Find(change) => { if s.find.apply_change(change) is .Changed { s.reset = true } }
+        .Find(change) => {
+            if s.find.apply_change(change) is .Changed {
+                s.editing_result = .None
+                s.reset = true
+            }
+        }
         .Edit { i, event } => s.input(i, move event)
         .Title { i, change } => {
             if s.notes[i].title.apply_change(change) is .Changed {
+                if !s.find.value.is_empty() { s.editing_result = .Some(i) }
                 let title = s.notes[i].title.value.clone()
                 s.notes[i].manual = !title.is_empty()
                 s.notes[i].editing_title = true
@@ -178,14 +187,19 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 
 pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost } { run() } }
 
+/// A missing bundle leaves the host’s system font in place.
+priv fn fonts(mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs } {
+    let exe = std.sys.Fs.read_link("/proc/self/exe") catch { std.sys.IoError { .. } => return }
+    let dir = std.path.parent(exe) catch { NotFound {} => return }
+    let _ = sh.font(REG, "$dir/Onest-Regular.ttf", 0)
+    let _ = sh.font(BOLD, "$dir/Onest-Medium.ttf", 1)
+}
+
 fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
     let sh = ui.Window.open(900.0, 640.0, "Murmur", .Dark, .Standard { min_w_pt: 480.0, min_h_pt: 360.0 })
     if !sh.is_open() { return 2u8 }
     defer sh.close()
-    let exe = std.sys.Fs.read_link("/proc/self/exe") catch { _ => "" }
-    let dir = std.path.parent(exe) catch { _ => "." }
-    let _ = sh.font(REG, "$dir/Onest-Regular.ttf", 0)
-    let _ = sh.font(BOLD, "$dir/Onest-Medium.ttf", 1)
+    fonts(mut sh)
     let scale = std.num.max<f32>(1.0, sh.ui_scale())
     let app = App { demo: window.demo.Demo.new(scale) }
     app.mark = mark(mut sh, scale)
@@ -217,14 +231,14 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
         }
         // Close and commit may arrive in the same poll.
         for change in app.outbox {
-            std.sys.Stdio.write_out("${std.json.encode<Change>(change)}\n") catch { _ => { return 1u8 } }
+            std.sys.Stdio.write_out("${std.json.encode<Change>(change)}\n") catch { std.sys.IoError { .. } => return 1u8 }
         }
         app.outbox.clear()
         if !open { break }
         for i in 0u64..32u64 {
             if ev[i].kind != EV_INPUT { continue }
             let from = input.view_of().len
-            let n = std.sys.Stdio.read_in(mut input) catch { _ => 0u64 }
+            let n = std.sys.Stdio.read_in(mut input) catch { std.sys.IoError { .. } => return 1u8 }
             if n == 0u64 { return 0u8 }
             if read_lines(mut input, from, mut app) { scene.invalidate() }
             let _ = wake.rearm()

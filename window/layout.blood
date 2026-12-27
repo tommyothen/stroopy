@@ -3,7 +3,6 @@ namespace window.settings
 fn clamp(x: f32, lo: f32, hi: f32) -> f32 { std.num.min<f32>(hi, std.num.max<f32>(lo, x)) }
 fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
 
-@derive(Copy)
 struct Palette {
     text: ui.Color, quiet: ui.Color, accent: ui.Color, paper: ui.Color
     line: ui.Color, active: ui.Color, hover: ui.Color

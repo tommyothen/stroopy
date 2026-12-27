@@ -24,7 +24,7 @@ fn prepare(mut s: App, mut scene: ui.Scene<Msg>, sh: ui.Window) needs { ui.Windo
     }
     if s.reset {
         s.reset = false
-        let _ = scene.eph.scroll_by(stream(), 0.0 - 10000000.0, 0.0, scene.now_ns)
+        let _ = scene.eph.scroll_by(stream(), 0.0, 0.0, scene.now_ns)
         scene.invalidate()
     }
     if s.focus {
@@ -219,7 +219,10 @@ fn notes(s: App, mut v: ui.View<Msg>, p: Palette) {
                 let i = s.notes.len() - j - 1
                 let n = s.notes[i]
                 if n.deleted { continue }
-                if !query.is_empty() && !std.text.lower(n.doc.text()).contains(query) && !std.text.lower(n.title.value).contains(query) { continue }
+                // Keep the note under the caret if the edit removes the search term.
+                if !query.is_empty() && s.editing_result != .Some(i)
+                    && !std.text.lower(n.doc.text()).contains(query)
+                    && !std.text.lower(n.title.value).contains(query) { continue }
                 if shown > 0 {
                     let st = v.style(ui.Style { bg: .Some(p.line) })
                     v.rect("rule$i", ui.Box { h: .Fixed(1.0), style: st })
