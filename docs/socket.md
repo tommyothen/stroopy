@@ -1,6 +1,6 @@
-# Building on Murmur
+# Building on Crumble
 
-Murmur has a Unix socket that other programs can use to start and stop dictation,
+Crumble has a Unix socket that other programs can use to start and stop dictation,
 or to show what it's doing. It speaks JSON, one object per line, both ways.
 
 ## Where it is
@@ -37,12 +37,12 @@ for line in murmur.makefile():
 
 ## Events
 
-The first line is always `hello`. The second is what Murmur is doing now, so you
+The first line is always `hello`. The second is what Crumble is doing now, so you
 never need to ask.
 
 | Event | Topic | Meaning |
 | --- | --- | --- |
-| `{"event":"hello","protocol":1,"app":"Murmur","version":"0.5.0"}` | always | Who you're talking to |
+| `{"event":"hello","protocol":1,"app":"Crumble","version":"0.5.0"}` | always | Who you're talking to |
 | `{"event":"recording","ms":0}` | `state` | Listening, and for how long so far |
 | `{"event":"processing"}` | `state` | Transcribing and tidying up |
 | `{"event":"idle"}` | `state` | Nothing going on |
@@ -85,13 +85,13 @@ A line that isn't a command gets you an `error`. Commands have no other reply.
 
 ## What's private
 
-What you say never goes to other programs that are listening in. Only Murmur's
+What you say never goes to other programs that are listening in. Only Crumble's
 own recorder window gets it, and whoever sent the `transcribe` or `recover`.
 
 Any program running as you can use this socket, so any of them can start
 dictation, transcribe a file or recover a recording. That's no more than they can
 already do, since they can also open your microphone. Every use of the microphone
-shows up on your desktop as Murmur.
+shows up on your desktop as Crumble.
 
 ## What may change
 

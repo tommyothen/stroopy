@@ -1,5 +1,7 @@
-/// What the app is called, and the command you type.
-pub const NAME: &str = "Murmur";
+/// What people see it called. Still a working name, so commands, files and the
+/// code keep the old one until there is a final name.
+pub const NAME: &str = "Crumble";
+/// The command you type.
 pub const COMMAND: &str = "murmur";
 
 pub mod config;

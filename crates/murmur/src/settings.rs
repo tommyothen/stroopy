@@ -11,6 +11,7 @@ use murmur_core::{
     },
     ipc::{Command, Event},
     vocabulary::{key, Learned},
+    NAME,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -26,6 +27,8 @@ use toml_edit::{Array, DocumentMut, InlineTable, Item, Table};
 
 #[derive(Serialize)]
 struct State {
+    /// For the title bar.
+    name: &'static str,
     place: Place,
     size: Size,
     position: Position,
@@ -141,6 +144,7 @@ pub async fn run() -> Result<()> {
 
 fn state(cfg: &Config, learned: &Learned, mine: &[String], speed: (u64, u64)) -> State {
     State {
+        name: NAME,
         place: cfg.recorder.place,
         size: cfg.recorder.size,
         position: cfg.recorder.position,

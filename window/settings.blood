@@ -29,7 +29,7 @@ struct Word { text: str, mine: bool, on: bool }
 struct Model { name: str, file: str, on: bool }
 @derive(std.Json)
 struct Settings {
-    place: str, size: str, position: str, learn: bool, words: Vec<Word>
+    name: str, place: str, size: str, position: str, learn: bool, words: Vec<Word>
     speech: Vec<Model>, cleanup: Model, can_spot: bool, spot: bool, write: str, speech_ms: u64, cleanup_ms: u64
 }
 
@@ -283,6 +283,7 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost } { run() } }
 
 fn run() -> u8 needs { std.sys.Stdio, ui.WindowHost } {
+    // Desktops know the window by this name. murmur sends the one people see.
     let sh = ui.Window.open(W, H, "Murmur", .Dark, .Standard { min_w_pt: W, min_h_pt: H })
     if !sh.is_open() { return 2u8 }
     defer sh.close()
@@ -312,7 +313,10 @@ fn run() -> u8 needs { std.sys.Stdio, ui.WindowHost } {
         if ready {
             let n = std.sys.Stdio.read_in(mut input) catch { _ => 0u64 }
             if n == 0u64 { return 0u8 }
-            if read_settings(mut input, mut app) { scene.invalidate() }
+            if read_settings(mut input, mut app) {
+                if app.settings is .Some(now) { let _ = sh.set_title(now.name) }
+                scene.invalidate()
+            }
             let _ = wake.rearm()
         }
         for i in 0u64..app.outbox.len() {

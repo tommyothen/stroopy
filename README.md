@@ -1,6 +1,6 @@
 <img src="assets/logo.svg" alt="" width="96">
 
-# Murmur
+# Crumble
 
 Local voice typing for Linux. Hold a key and talk. Words appear underlined in
 your text box as you speak, then clean text replaces them when you let go.
@@ -11,12 +11,12 @@ Early days. Built and tested on Hyprland on x86_64 Linux; other Wayland
 compositors have not been tried. The first version, built around Gemma, is on
 `main`.
 
-- Types at your cursor: Murmur acts as a Wayland input method, the way Japanese
+- Types at your cursor: Crumble acts as a Wayland input method, the way Japanese
   and Chinese typing works. Words show underlined as you speak, with a small
   silk ribbon trailing behind the cursor, longer the faster you talk, and never
   appear in password or PIN boxes.
 - Recorder window fallback: if an app does not offer its text box, a small
-  translucent window opens instead. Murmur pastes the finished text and puts
+  translucent window opens instead. Crumble pastes the finished text and puts
   your old clipboard back.
 - Keeps what you said: each recording stays on disk until its text has landed,
   so a crash or a failed paste loses nothing.
@@ -40,7 +40,7 @@ compositors have not been tried. The first version, built around Gemma, is on
   Dictation still works without the windows.
 - At runtime: `llama-server` from llama.cpp for local models, PipeWire's
   `pw-record`, `wtype` and `wl-clipboard`. On Hyprland, `hyprctl` detects
-  focused terminals so Murmur pastes with `Ctrl+Shift+V` instead of `Ctrl+V`.
+  focused terminals so Crumble pastes with `Ctrl+Shift+V` instead of `Ctrl+V`.
 
 ### Build
 
@@ -86,7 +86,7 @@ Save the default models in `~/.local/share/murmur/models`:
 - ["S1-mini" by "Superwhisper"](https://huggingface.co/superwhisper/s1-mini-GGUF):
   `s1-mini-q4_k_m.gguf`
 
-Murmur honours `XDG_DATA_HOME` and `XDG_CONFIG_HOME` for all data and config
+Crumble honours `XDG_DATA_HOME` and `XDG_CONFIG_HOME` for all data and config
 paths.
 
 ### Hyprland
@@ -112,7 +112,7 @@ While you hold the key, `murmurd` records from your default PipeWire microphone
 and runs the speech model about four times a second once you start talking.
 Earlier speech settles after 14 seconds during live preview so each pass stays
 short, and recordings over 30 seconds are cut at quiet pauses before the final
-pass. When you let go, Murmur runs the final transcription, fixes
+pass. When you let go, Crumble runs the final transcription, fixes
 [your words](#your-words), cleans up filler and punctuation, and swaps the
 underlined words for the finished text. You can start talking again while the
 previous dictation is still being transcribed.
@@ -126,12 +126,12 @@ recording, and need Hyprland with its Lua config.
 Each dictation belongs to the first text box you were in while talking. You can
 move to another window or tab at any point. The text waits, and goes in when you
 come back. To put it where you are now instead, run `murmur paste`. If the window
-has closed, Murmur says so and leaves the text on your clipboard. This needs
+has closed, Crumble says so and leaves the text on your clipboard. This needs
 Hyprland.
 
 When you let go of the key, the recording is saved in
 `~/.local/share/murmur/unfinished`, and deleted once its text has landed. If
-anything goes wrong on the way, Murmur tells you, and `murmur recover` brings the
+anything goes wrong on the way, Crumble tells you, and `murmur recover` brings the
 newest one back: it prints the text and puts it on your clipboard. Run it again
 for the one before. Recordings you don't recover are deleted after a week. Only
 your user can read them.
@@ -139,7 +139,7 @@ your user can read them.
 Sentences that already look tidy skip cleanup, which saves nearly half a
 second. Short accidental presses and steady background noise are ignored. Recording
 stops on its own after 10 minutes (`max_recording_secs = 600`). If cleanup
-fails, times out or leaves everything out, Murmur inserts the raw transcript.
+fails, times out or leaves everything out, Crumble inserts the raw transcript.
 
 | Command | What it does |
 | --- | --- |
@@ -150,13 +150,13 @@ fails, times out or leaves everything out, Murmur inserts the raw transcript.
 | `murmur paste` | Put waiting text where you are now |
 | `murmur recover` | Get back the newest recording whose text never landed |
 | `murmur transcribe <path>` | Transcribe a 16 kHz, 16-bit mono WAV file and print the text without pasting |
-| `murmur words [--learn] [text]` | Print known words, or show how Murmur would fix `text`; `--learn` scans chats first |
+| `murmur words [--learn] [text]` | Print known words, or show how Crumble would fix `text`; `--learn` scans chats first |
 | `murmur settings` | Open the settings window |
 | `murmur watch` | Print daemon events as JSON lines until interrupted, without what you say |
 | `murmur config` | Check `config.toml` and print every setting |
 
-Other programs can show what Murmur is doing, or start and stop it. See
-[Building on Murmur](docs/socket.md).
+Other programs can show what Crumble is doing, or start and stop it. See
+[Building on Crumble](docs/socket.md).
 
 ## Settings
 
@@ -178,19 +178,19 @@ position = "bottom" # "top", "top-left", "top-right", "bottom-left", "bottom-rig
 
 ## Your words
 
-Murmur knows about 2,500 tech and brand names from the start, so "11 labs"
+Crumble knows about 2,500 tech and brand names from the start, so "11 labs"
 becomes `ElevenLabs` and "data dog" becomes `Datadog`. It can't fix names that
 are also ordinary words, such as Go, Rust or Cursor. To add one, or another way
 it gets heard, edit `crates/murmur-core/words/tech.txt`. Your own words always
 win, and `ignore` turns off any name you don't want.
 
-Once a day, in the background, Murmur scans your local Claude Code
+Once a day, in the background, Crumble scans your local Claude Code
 (`~/.claude/projects`) and Codex (`~/.codex/sessions`) chats for names and
 jargon so "hyper land" becomes `Hyprland`. It keeps words you have typed in at
 least three chats, or six for two-word names, and spells them the way the agent
 writes them. It skips code blocks, inline code, tool output and repeated
 templates. Words you type that the agent never uses go on a leave-alone list so
-Murmur does not rewrite slang.
+Crumble does not rewrite slang.
 
 This all happens on your machine. Learned words live in
 `~/.local/share/murmur/vocabulary.toml` with `0600` permissions, so only you
@@ -212,7 +212,7 @@ Mirma = "Murmur"
 
 ## Sounds you make
 
-Murmur can spot mouth sounds such as "kablow" and "whoosh". In apps that take
+Crumble can spot mouth sounds such as "kablow" and "whoosh". In apps that take
 pasted files, it attaches the sound itself as a WAV, right where you made it,
 followed by `[kablow]` for models that can't listen. Elsewhere it only writes
 `[kablow]`, or `[sound]` if it cannot tell how to spell it.
@@ -269,7 +269,7 @@ model = "some-model"
 api_key_env = "EXAMPLE_API_KEY"
 ```
 
-Murmur never follows redirects, and never uses a proxy for a model on this
+Crumble never follows redirects, and never uses a proxy for a model on this
 machine, so what you say only goes to the address you set.
 
 API keys never go in `config.toml`. Set `api_key_env` to the name of the

@@ -39,7 +39,7 @@ enum Action {
     Transcribe { path: PathBuf },
     /// Get back the last thing you said that never landed, on your clipboard too
     Recover,
-    /// Print the words Murmur knows, or fix some text with them
+    /// Print the words it knows, or fix some text with them
     Words {
         text: Option<String>,
         /// Read your chats again first
