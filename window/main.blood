@@ -1,4 +1,4 @@
-/// The recorder window. murmurd starts it as `murmur-window <size> <position>`
+/// The recorder window. stroopyd starts it as `stroopy-window <size> <position>`
 /// and writes its events to stdin, one JSON object per line. It exits when
 /// stdin closes.
 namespace window
@@ -90,7 +90,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Stdio, ui.WindowHost, ui.WaylandHost
     let position = if args.len() > 1u64 { args[1].clone() } else { "bottom" }
     let w = W * size
     let h = H * size
-    let sh = ui.Window.open_layer(w + 2.0 * MARGIN, h + 2.0 * MARGIN, "Murmur", .Dark, .OverlayHud { ignores_mouse: true }, place(position))
+    let sh = ui.Window.open_layer(w + 2.0 * MARGIN, h + 2.0 * MARGIN, "Stroopy", .Dark, .OverlayHud { ignores_mouse: true }, place(position))
     if !sh.is_open() { return 2u8 }
     defer sh.close()
     sh.set_visible(false)
@@ -111,7 +111,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Stdio, ui.WindowHost, ui.WaylandHost
         for i in 0u64..16u64 { ev[i].kind = 0u32 }
         open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 16u64)
-            // Hidden, it sleeps until murmurd writes something.
+            // Hidden, it sleeps until stroopyd writes something.
             sh.poll_inputs_with(if shown { FRAME_MS } else { 60000u64 }, mut into, mut scene, mut app, text, draw, on)
         }
         let t = ((ui.WindowHost.now_ns() - start) / 1000u64).to_f32() / 1000000.0

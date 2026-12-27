@@ -1,0 +1,15 @@
+[package]
+name = "stroopy-bonk"
+description = "Finds sounds people make with their mouths, using S2-Bonk by Superwhisper"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[build-dependencies]
+cc = "1"

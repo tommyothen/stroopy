@@ -1,0 +1,17 @@
+[package]
+name = "stroopy"
+description = "Command line client for the Stroopy daemon"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+stroopy-core = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+toml_edit = "0.22"
+libc = "0.2"

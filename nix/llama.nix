@@ -13,7 +13,7 @@
       --replace-fail 'ggml-vulkan::shaderc' 'PkgConfig::shaderc'
   '';
 
-  # Skip the embedded chat app. Murmur uses the local HTTP API.
+  # Skip the embedded chat app. Stroopy uses the local HTTP API.
   nativeBuildInputs = lib.subtractLists [ nodejs_latest npmHooks.npmConfigHook ] old.nativeBuildInputs;
   npmDeps = null;
   preConfigure = "";

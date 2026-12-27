@@ -950,78 +950,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "murmur"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "clap",
- "libc",
- "murmur-core",
- "serde",
- "serde_json",
- "tokio",
- "toml_edit",
-]
-
-[[package]]
-name = "murmur-bonk"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "cc",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "murmur-core"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "memchr",
- "serde",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "murmur-screen"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "fancy-regex",
- "murmur-core",
- "rapidfuzz",
- "regex",
- "rten",
- "serde_json",
- "tokenizers",
- "unicode-casefold",
- "unicode-normalization",
-]
-
-[[package]]
-name = "murmurd"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "hound",
- "libc",
- "murmur-core",
- "reqwest",
- "rustfft",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-misc",
- "wayland-protocols-wlr",
-]
-
-[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1786,6 +1714,78 @@ name = "strength_reduce"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
+
+[[package]]
+name = "stroopy"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "libc",
+ "serde",
+ "serde_json",
+ "stroopy-core",
+ "tokio",
+ "toml_edit",
+]
+
+[[package]]
+name = "stroopy-bonk"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "cc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "stroopy-core"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "memchr",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "stroopy-screen"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "fancy-regex",
+ "rapidfuzz",
+ "regex",
+ "rten",
+ "serde_json",
+ "stroopy-core",
+ "tokenizers",
+ "unicode-casefold",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "stroopyd"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "hound",
+ "libc",
+ "reqwest",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "stroopy-core",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+]
 
 [[package]]
 name = "strsim"

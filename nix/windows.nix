@@ -20,7 +20,7 @@ let
   wgpu = callPackage ./wgpu.nix { };
 in
 stdenvNoCC.mkDerivation {
-  pname = "murmur-windows";
+  pname = "stroopy-windows";
   version = (lib.importTOML ../Cargo.toml).workspace.package.version;
   src = lib.fileset.toSource { root = ../.; fileset = ../window; };
 
@@ -49,7 +49,7 @@ stdenvNoCC.mkDerivation {
 
   installPhase = ''
     runHook preInstall
-    install -Dm755 target/release/murmur-* -t "$out/bin"
+    install -Dm755 target/release/stroopy-* -t "$out/bin"
     # The settings window looks for them next to itself.
     install -Dm644 target/release/Onest-*.ttf -t "$out/bin"
     runHook postInstall

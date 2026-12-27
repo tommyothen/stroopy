@@ -13,7 +13,7 @@ const LIFT: f32 = 0.56
 const CALM: f32 = 0.34
 
 pub extern service Letters {
-    fn draw(@ptr font: [u8], @ptr text: [u8], len: u64, size: f32, x: f32, y: f32, line: f32, mut out: [u8], w: u64) -> u64 = "murmur_letters"
+    fn draw(@ptr font: [u8], @ptr text: [u8], len: u64, size: f32, x: f32, y: f32, line: f32, mut out: [u8], w: u64) -> u64 = "stroopy_letters"
 }
 
 /// A word on the page. Its place is in points from the corner of `inside`.

@@ -13,7 +13,7 @@ nvidiaDriver() {
 
   # Named after the driver, so an update gets fresh links.
   version=$(@coreutils@/bin/readlink -f "$host/libGLX_nvidia.so.0")
-  links=$XDG_RUNTIME_DIR/murmur-nvidia-${version##*.so.}
+  links=$XDG_RUNTIME_DIR/stroopy-nvidia-${version##*.so.}
   if [[ ! -d $links ]]; then
     @coreutils@/bin/mkdir -p "$links.$$"
     @coreutils@/bin/ln -s "$host"/libnvidia-*.so* "$host"/libGLX_nvidia.so* "$host"/libEGL_nvidia.so* "$links.$$/"

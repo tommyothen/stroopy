@@ -24,7 +24,7 @@ static void put(FT_GlyphSlot slot, long x, long y, uint8_t *out, long w, long h)
 
 // `text` starts at `x` in a line `line` tall whose top is at `y`, all in pixels.
 // Returns 0 if the font can't be read, and `out` is then left alone.
-uint64_t murmur_letters(const char *font, const uint8_t *text, size_t len, float size,
+uint64_t stroopy_letters(const char *font, const uint8_t *text, size_t len, float size,
                         float x, float y, float line, uint8_t *out, size_t out_len, uint64_t w) {
     if (w == 0 || len > 4096 || !isfinite(size) || size <= 0.0f || size > 1000.0f) return 0;
     FT_Library ft = NULL;

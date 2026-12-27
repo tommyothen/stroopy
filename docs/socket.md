@@ -5,15 +5,15 @@ or to show what it's doing. It speaks JSON, one object per line, both ways.
 
 ## Where it is
 
-`$XDG_RUNTIME_DIR/murmur.sock`, unless `socket_path` under `[ipc]` in the config
+`$XDG_RUNTIME_DIR/stroopy.sock`, unless `socket_path` under `[ipc]` in the config
 says otherwise. Only your user can open it.
 
 ## Try it
 
-In a shell, let `murmur watch` do the connecting:
+In a shell, let `stroopy watch` do the connecting:
 
 ```sh
-murmur watch | while read -r event; do
+stroopy watch | while read -r event; do
   case $event in
     *'"event":"recording"'*) echo "listening" ;;
     *'"event":"processing"'*) echo "tidying up" ;;
@@ -26,14 +26,14 @@ In Python, straight to the socket:
 
 ```python
 import json, os, socket
-murmur = socket.socket(socket.AF_UNIX)
-murmur.connect(os.environ["XDG_RUNTIME_DIR"] + "/murmur.sock")
-murmur.sendall(b'{"cmd":"subscribe","to":["state","levels"]}\n')
-for line in murmur.makefile():
+stroopy = socket.socket(socket.AF_UNIX)
+stroopy.connect(os.environ["XDG_RUNTIME_DIR"] + "/stroopy.sock")
+stroopy.sendall(b'{"cmd":"subscribe","to":["state","levels"]}\n')
+for line in stroopy.makefile():
     print(json.loads(line))
 ```
 
-`murmur watch` prints the events as they come. Add `--levels` for the loudness.
+`stroopy watch` prints the events as they come. Add `--levels` for the loudness.
 
 ## Events
 

@@ -29,9 +29,9 @@ for package in sorted(metadata["packages"], key=lambda p: p["name"]):
 
 parts = ["Licences of the libraries, fonts and word lists that ship with the app.\n"
          "The app's own licence is in LICENSE."]
-for title, path in [("Onest, the font", "window/OFL.txt"), ("English word lists from SCOWL", "crates/murmur-core/words/COPYRIGHT"),
-                    ("Brand and language names", "crates/murmur-core/words/COPYRIGHT-brands"),
-                    ("CMU Pronouncing Dictionary", "crates/murmur-screen/words/LICENSE"),
+for title, path in [("Onest, the font", "window/OFL.txt"), ("English word lists from SCOWL", "crates/stroopy-core/words/COPYRIGHT"),
+                    ("Brand and language names", "crates/stroopy-core/words/COPYRIGHT-brands"),
+                    ("CMU Pronouncing Dictionary", "crates/stroopy-screen/words/LICENSE"),
                     ("Blood, which the windows are built with", "window/BLOOD-LICENSE"), ("wgpu-native, which draws them", "window/WGPU-LICENSE")]:
     parts.append(f"{title}\n\n{(root / path).read_text().strip()}")
 parts += ["\n".join(dict.fromkeys(names)) + "\n\n" + text for text, names in texts.items()]

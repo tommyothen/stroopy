@@ -6,7 +6,7 @@ Package {
     deps: [ Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "ui.doc" } ]
     // Only the shapes of letters, for the dust.
     ffi: .Some { value: Ffi {
-        symbols: ["murmur_letters"]
+        symbols: ["stroopy_letters"]
         linux: Link {
             c_sources: ["letters.c"]
             c_flags: ["-std=c23", "-I/usr/include/freetype2", "-I/usr/include/harfbuzz"]

@@ -33,7 +33,7 @@ compositors have not been tried. The first version, built around Gemma, is on
 
 - To build: Rust, a C compiler, and
   [llama.cpp](https://github.com/ggml-org/llama.cpp) with its headers and
-  libraries (`llama`, `mtmd`, `ggml`, `ggml-base`) for `murmur-bonk`.
+  libraries (`llama`, `mtmd`, `ggml`, `ggml-base`) for `stroopy-bonk`.
 - For the recorder and settings windows:
   [Blood](https://github.com/anomalyco/blood) 0.0.24, `clang` and `git`. The
   first build also compiles `wgpu-native` with a small patch, which cuts the
@@ -50,10 +50,10 @@ cargo build --release
 ./window/build.sh
 ```
 
-This builds `murmur`, `murmurd`, `murmur-bonk`, `murmur-screen`, `murmur-window`
-and `murmur-settings` into `target/release/`. Put them on your `PATH`, or set their
+This builds `stroopy`, `stroopyd`, `stroopy-bonk`, `stroopy-screen`, `stroopy-window`
+and `stroopy-settings` into `target/release/`. Put them on your `PATH`, or set their
 paths in `config.toml`. If you do not need sound spotting or llama.cpp headers
-at build time, `cargo build --release -p murmur -p murmurd` builds just the
+at build time, `cargo build --release -p stroopy -p stroopyd` builds just the
 client and daemon.
 
 If `blood` is not on your `PATH`, pass `BLOOD=/path/to/blood ./window/build.sh`.
@@ -66,14 +66,14 @@ The flake builds everything, including the windows and a Vulkan llama.cpp, for
 x86_64 Linux:
 
 ```nix
-inputs.murmur.url = "git+https://github.com/tommyothen/murmur?ref=v2-core";
+inputs.stroopy.url = "git+https://github.com/tommyothen/stroopy?ref=v2-core";
 
 # In a Home Manager configuration:
-imports = [ inputs.murmur.homeManagerModules.default ];
-services.murmur.enable = true;
+imports = [ inputs.stroopy.homeManagerModules.default ];
+services.stroopy.enable = true;
 ```
 
-This runs `murmurd` with your session and leaves `config.toml` for you and the
+This runs `stroopyd` with your session and leaves `config.toml` for you and the
 settings window to edit. You still need the models below. `nix run .` runs the
 CLI from a checkout.
 
@@ -82,7 +82,7 @@ dictation takes a while as the card prepares its shaders; later ones don't.
 
 ### Models
 
-Save the default models in `~/.local/share/murmur/models`:
+Save the default models in `~/.local/share/stroopy/models`:
 
 - [Cohere Transcribe 2 Nano](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF):
   `cohere-transcribe-2.0-nano-Q8_0.gguf` and
@@ -95,24 +95,24 @@ paths.
 
 ### Hyprland
 
-Start `murmurd` with your session, then bind a key to `murmur start` on press
-and `murmur stop` on release. If you prefer a single tap to start and stop,
-bind `murmur toggle` instead.
+Start `stroopyd` with your session, then bind a key to `stroopy start` on press
+and `stroopy stop` on release. If you prefer a single tap to start and stop,
+bind `stroopy toggle` instead.
 
-Started from a terminal, `murmurd` only tells you what you need to know. Add
+Started from a terminal, `stroopyd` only tells you what you need to know. Add
 `--verbose` for the logs.
 
 The recorder window is translucent and looks best with blur. Add a layer rule
-matching namespace `^murmur$` with blur on and `ignore_alpha` set to `0.18`. In
+matching namespace `^stroopy$` with blur on and `ignore_alpha` set to `0.18`. In
 Hyprland's Lua config:
 
 ```lua
-hl.layer_rule({ name = "murmur", match = { namespace = "^murmur$" }, blur = true, ignore_alpha = 0.18 })
+hl.layer_rule({ name = "stroopy", match = { namespace = "^stroopy$" }, blur = true, ignore_alpha = 0.18 })
 ```
 
 ## Daily use
 
-While you hold the key, `murmurd` records from your default PipeWire microphone
+While you hold the key, `stroopyd` records from your default PipeWire microphone
 and runs the speech model about four times a second once you start talking.
 Earlier speech settles after 14 seconds during live preview so each pass stays
 short, and recordings over 30 seconds are cut at quiet pauses before the final
@@ -123,7 +123,7 @@ previous dictation is still being transcribed.
 
 If that microphone is muted, or its volume is zero, "Your microphone is muted"
 appears straight away. Unmute it while you still hold the key and it starts
-listening. `murmurd` never changes your sound settings.
+listening. `stroopyd` never changes your sound settings.
 
 To take words back while you're still talking, press Backspace or Left. Each press
 removes the last word on screen, and Right brings it back. A mouse wheel does the
@@ -133,13 +133,13 @@ recording, and need Hyprland with its Lua config.
 
 Each dictation belongs to the first text box you were in while talking. You can
 move to another window or tab at any point. The text waits, and goes in when you
-come back. To put it where you are now instead, run `murmur paste`. If the window
+come back. To put it where you are now instead, run `stroopy paste`. If the window
 has closed, Stroopy says so and leaves the text on your clipboard. This needs
 Hyprland.
 
 When you let go of the key, the recording is saved in
-`~/.local/share/murmur/unfinished`, and deleted once its text has landed. If
-anything goes wrong on the way, Stroopy tells you, and `murmur recover` brings the
+`~/.local/share/stroopy/unfinished`, and deleted once its text has landed. If
+anything goes wrong on the way, Stroopy tells you, and `stroopy recover` brings the
 newest one back: it prints the text and puts it on your clipboard. Run it again
 for the one before. Recordings you don't recover are deleted after a week. Only
 your user can read them.
@@ -151,30 +151,30 @@ fails, times out or leaves everything out, Stroopy inserts the raw transcript.
 
 | Command | What it does |
 | --- | --- |
-| `murmur start` | Start recording |
-| `murmur stop` | Stop recording, transcribe, clean up and insert the text |
-| `murmur toggle` | Start or stop recording |
-| `murmur cancel` | Throw the current recording away |
-| `murmur paste` | Put waiting text where you are now |
-| `murmur recover` | Get back the newest recording whose text never landed |
-| `murmur transcribe <path>` | Transcribe a 16 kHz, 16-bit mono WAV file and print the text without pasting |
-| `murmur words [--learn] [text]` | Print known words, or show how Stroopy would fix `text`; `--learn` scans chats first |
-| `murmur settings` | Open the settings window |
-| `murmur watch` | Print daemon events as JSON lines until interrupted, without what you say |
-| `murmur config` | Check `config.toml` and print every setting |
+| `stroopy start` | Start recording |
+| `stroopy stop` | Stop recording, transcribe, clean up and insert the text |
+| `stroopy toggle` | Start or stop recording |
+| `stroopy cancel` | Throw the current recording away |
+| `stroopy paste` | Put waiting text where you are now |
+| `stroopy recover` | Get back the newest recording whose text never landed |
+| `stroopy transcribe <path>` | Transcribe a 16 kHz, 16-bit mono WAV file and print the text without pasting |
+| `stroopy words [--learn] [text]` | Print known words, or show how Stroopy would fix `text`; `--learn` scans chats first |
+| `stroopy settings` | Open the settings window |
+| `stroopy watch` | Print daemon events as JSON lines until interrupted, without what you say |
+| `stroopy config` | Check `config.toml` and print every setting |
 
 Other programs can show what Stroopy is doing, or start and stop it. See
 [Building on Stroopy](docs/socket.md).
 
 ## Settings
 
-`murmur settings` opens the settings window. It works even while `murmurd` is
-stopped. Changes write to `~/.config/murmur/config.toml` and apply straight
-away when `murmurd` is running, keeping your comments intact and following
-symlinks. If you edit the file by hand, restart `murmurd`.
+`stroopy settings` opens the settings window. It works even while `stroopyd` is
+stopped. Changes write to `~/.config/stroopy/config.toml` and apply straight
+away when `stroopyd` is running, keeping your comments intact and following
+symlinks. If you edit the file by hand, restart `stroopyd`.
 
 Every setting has a default, so the file is optional. Unknown keys and invalid
-values are rejected. Run `murmur config` to check the file and print every
+values are rejected. Run `stroopy config` to check the file and print every
 setting, including binary paths and the socket path.
 
 ```toml
@@ -192,7 +192,7 @@ dust = true         # corrected words settle out of silk dust, only for show
 Stroopy knows about 2,500 tech and brand names from the start, so "11 labs"
 becomes `ElevenLabs` and "data dog" becomes `Datadog`. It can't fix names that
 are also ordinary words, such as Go, Rust or Cursor. To add one, or another way
-it gets heard, edit `crates/murmur-core/words/tech.txt`. Your own words always
+it gets heard, edit `crates/stroopy-core/words/tech.txt`. Your own words always
 win, and `ignore` turns off any name you don't want.
 
 Once a day, in the background, Stroopy scans your local Claude Code
@@ -204,10 +204,10 @@ templates. Words you type that the agent never uses go on a leave-alone list so
 Stroopy does not rewrite slang.
 
 This all happens on your machine. Learned words live in
-`~/.local/share/murmur/vocabulary.toml` with `0600` permissions, so only you
-can read them. You can add or toggle words in `murmur settings`, list them with
-`murmur words`, check a phrase with `murmur words "some text"`, or rescan now
-with `murmur words --learn`.
+`~/.local/share/stroopy/vocabulary.toml` with `0600` permissions, so only you
+can read them. You can add or toggle words in `stroopy settings`, list them with
+`stroopy words`, check a phrase with `stroopy words "some text"`, or rescan now
+with `stroopy words --learn`.
 
 Add your own overrides in `config.toml`:
 
@@ -218,7 +218,7 @@ words = ["Qwen"]
 ignore = ["MAC"]
 
 [vocabulary.replace]
-Mirma = "Murmur"
+Stroopie = "Stroopy"
 ```
 
 ### Words on screen (experimental)
@@ -232,7 +232,7 @@ It's an experiment. It can get words wrong, and it tries to skip passwords, keys
 and other private values but might not catch every one. It has to finish reading
 while you talk, which takes a second or two, so very short dictations go without.
 
-Everything happens on your machine. When you start talking, `murmur-screen` takes
+Everything happens on your machine. When you start talking, `stroopy-screen` takes
 one picture of that window, reads it, and exits when your text is done. It never
 saves or logs the picture or what it read.
 
@@ -241,13 +241,13 @@ the picture.
 
 It needs Hyprland, `grim`, and `tesseract` with its English data. Its model is
 not published yet. If you have it, put `model.onnx` and `tokenizer.json` in
-`~/.local/share/murmur/models/screen-words`, then turn it on in `murmur settings`.
+`~/.local/share/stroopy/models/screen-words`, then turn it on in `stroopy settings`.
 
 It never looks at windows whose class or title contains anything in `skip`, or
 that have Hyprland's `no_screen_share` rule. The default list covers password
 managers, banks, and private browsing. Chromium browsers don't say which windows
 are private, so all of theirs are skipped. Setting `skip` replaces the whole
-list, and `murmur config` prints it:
+list, and `stroopy config` prints it:
 
 ```toml
 [screen]
@@ -257,13 +257,13 @@ skip = ["keepass", "bank", "private browsing", "chromium"]
 
 ## Notes
 
-`murmur settings` opens the window with your notes, and the settings beside
+`stroopy settings` opens the window with your notes, and the settings beside
 them. Type, or click into a note and dictate as you would anywhere else. Notes
 are plain text, and you can search, copy, rename and delete them. Deleting one
 can be undone until you close the window.
 
 Only what you write in Notes is kept. What you dictate into other apps never
-goes there. Each note is a file in `~/.local/share/murmur/notes` that only your
+goes there. Each note is a file in `~/.local/share/stroopy/notes` that only your
 user can read, saved as you write. A crash or a full disk can't leave half a note
 behind, and the window says so if it can't save.
 
@@ -282,7 +282,7 @@ followed by `[kablow]` for models that can't listen. Elsewhere it only writes
 `[kablow]`, or `[sound]` if it cannot tell how to spell it.
 You can also have it always write the tag, or leave sounds out.
 
-Sound spotting is off by default; turn it on in `murmur settings`. While it's off,
+Sound spotting is off by default; turn it on in `stroopy settings`. While it's off,
 its model never loads and doesn't need to be there. On, it takes about 575 MB of
 memory while you dictate. T3 Code and
 Obsidian get sounds attached to start with. Try other apps by part of their
@@ -295,14 +295,14 @@ write = "clip" # or "tag", "nothing"
 clip_apps = ["t3code", "obsidian", "discord"]
 ```
 
-Clips are kept in `~/.local/share/murmur/clips` for a week. Only your user can read
+Clips are kept in `~/.local/share/stroopy/clips` for a week. Only your user can read
 them. Obsidian copies each one into your vault as well. That copy is yours to
 delete, and undoing the text leaves it there.
 
 It uses ["S2-Bonk" (Nano Head) by "Superwhisper"](https://huggingface.co/superwhisper/s2-bonk).
 Download `s2-bonk-nano-head/s2-bonk-nano-head-fp32.safetensors` from the model
 repository and save it directly as
-`~/.local/share/murmur/models/s2-bonk-nano-head-fp32.safetensors`. It runs on
+`~/.local/share/stroopy/models/s2-bonk-nano-head-fp32.safetensors`. It runs on
 top of Cohere Transcribe 2 Nano, so `cohere-transcribe-2.0-nano-Q8_0.gguf` and
 `mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf` must also be in the models
 folder, even if another model handles your speech.
@@ -313,7 +313,7 @@ Speech and cleanup are separate slots in `config.toml`. Each accepts a local
 GGUF file, run through `llama-server`, or any OpenAI-compatible HTTP endpoint
 (`/audio/transcriptions` for speech, `/chat/completions` for cleanup). Drop
 extra local speech models and their matching `mmproj-<filename>` encoders into
-`~/.local/share/murmur/models` to switch between them in `murmur settings`.
+`~/.local/share/stroopy/models` to switch between them in `stroopy settings`.
 
 ```toml
 [speech]
@@ -340,7 +340,7 @@ Stroopy never follows redirects, and never uses a proxy for a model on this
 machine, so what you say only goes to the address you set.
 
 API keys never go in `config.toml`. Set `api_key_env` to the name of the
-environment variable holding the key. Run `murmur config` to see the default
+environment variable holding the key. Run `stroopy config` to see the default
 `kind = "local"` engine layout.
 
 ## Memory
@@ -361,17 +361,17 @@ sound spotting cannot stop dictation. Local models run in separate
 `llama-server` child processes on local ephemeral ports and restart on the next
 request if they exit.
 
-- `crates/murmurd`: the daemon. Records PipeWire audio, drives live and final
+- `crates/stroopyd`: the daemon. Records PipeWire audio, drives live and final
   transcription, speaks Wayland `zwp_input_method_v2` with a cursor ribbon,
   falls back to clipboard paste, learns words daily and serves JSON lines on
-  `$XDG_RUNTIME_DIR/murmur.sock`.
-- `crates/murmur`: CLI client, and the side of `murmur settings` that keeps your
+  `$XDG_RUNTIME_DIR/stroopy.sock`.
+- `crates/stroopy`: CLI client, and the side of `stroopy settings` that keeps your
   notes and edits the config.
-- `crates/murmur-core`: shared config, IPC, vocabulary and chat learning code.
-- `crates/murmur-bonk`: helper process linking llama.cpp's `mtmd` C API to pull
+- `crates/stroopy-core`: shared config, IPC, vocabulary and chat learning code.
+- `crates/stroopy-bonk`: helper process linking llama.cpp's `mtmd` C API to pull
   encoder states for the S2-Bonk Nano Head.
-- `crates/murmur-screen`: helper process that reads one window for one dictation.
-- `window/`: `murmur-window` and `murmur-settings`, standalone Blood programs
+- `crates/stroopy-screen`: helper process that reads one window for one dictation.
+- `window/`: `stroopy-window` and `stroopy-settings`, standalone Blood programs
   driven over stdin and stdout JSON lines. They never touch files themselves.
 
 ## Development
@@ -384,9 +384,9 @@ The test suite covers config parsing, IPC, notes and their titles, kept recordin
 audio splitting, loudness bands, sound tagging and Wayland text chunking. No
 running daemon or model files are needed.
 
-For debugging, `murmur watch` prints daemon events as JSON lines,
-`murmur config` checks and dumps the parsed config, and
-`murmur transcribe clip.wav` runs a 16 kHz, 16-bit mono WAV through the
+For debugging, `stroopy watch` prints daemon events as JSON lines,
+`stroopy config` checks and dumps the parsed config, and
+`stroopy transcribe clip.wav` runs a 16 kHz, 16-bit mono WAV through the
 pipeline without pasting. Daemon logs record timings only, never what was said.
 
 ## Credits
@@ -405,14 +405,14 @@ pipeline without pasting. Daemon logs record timings only, never what was said.
   [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
   (Apache 2.0) as the starting point for the model that picks words from it, and
   the CMU Pronouncing Dictionary for matching them by sound, under the terms in
-  [crates/murmur-screen/words/LICENSE](crates/murmur-screen/words/LICENSE).
-- SCOWL for the English word lists in `crates/murmur-core/words/`, under the
-  terms in [crates/murmur-core/words/COPYRIGHT](crates/murmur-core/words/COPYRIGHT).
+  [crates/stroopy-screen/words/LICENSE](crates/stroopy-screen/words/LICENSE).
+- SCOWL for the English word lists in `crates/stroopy-core/words/`, under the
+  terms in [crates/stroopy-core/words/COPYRIGHT](crates/stroopy-core/words/COPYRIGHT).
 
 - [Simple Icons](https://github.com/simple-icons/simple-icons) and
   [GitHub Linguist](https://github.com/github-linguist/linguist) for brand and
   language names, under the terms in
-  [crates/murmur-core/words/COPYRIGHT-brands](crates/murmur-core/words/COPYRIGHT-brands).
+  [crates/stroopy-core/words/COPYRIGHT-brands](crates/stroopy-core/words/COPYRIGHT-brands).
 
 ## Licence
 

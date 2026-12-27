@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/murmur-core", "crates/murmurd", "crates/murmur", "crates/murmur-bonk", "crates/murmur-screen"]
+members = ["crates/stroopy-core", "crates/stroopyd", "crates/stroopy", "crates/stroopy-bonk", "crates/stroopy-screen"]
 resolver = "2"
 
 [workspace.package]
@@ -9,7 +9,7 @@ authors = ["Tommy Othen <42751764+tommyothen@users.noreply.github.com>"]
 license = "MIT"
 
 [workspace.dependencies]
-murmur-core = { path = "crates/murmur-core" }
+stroopy-core = { path = "crates/stroopy-core" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
