@@ -49,8 +49,8 @@ cargo build --release
 ./window/build.sh
 ```
 
-This builds `murmur`, `murmurd`, `murmur-bonk`, `murmur-window` and
-`murmur-settings` into `target/release/`. Put them on your `PATH`, or set their
+This builds `murmur`, `murmurd`, `murmur-bonk`, `murmur-screen`, `murmur-window`
+and `murmur-settings` into `target/release/`. Put them on your `PATH`, or set their
 paths in `config.toml`. If you do not need sound spotting or llama.cpp headers
 at build time, `cargo build --release -p murmur -p murmurd` builds just the
 client and daemon.
@@ -210,6 +210,37 @@ ignore = ["MAC"]
 Mirma = "Murmur"
 ```
 
+### Words on screen (experimental)
+
+Crumble can also borrow spellings from the window you're dictating into, so
+"capture view dot swift" becomes `CaptureView.swift` when that name is on screen.
+This is off by default. While it's off, nothing looks at your screen and the
+model never loads.
+
+It's an experiment. It can get words wrong, and it tries to skip passwords, keys
+and other private values but might not catch every one. It has to finish reading
+while you talk, which takes a second or two, so very short dictations go without.
+
+Everything happens on your machine. When you start talking, `murmur-screen` takes
+one picture of that window, reads it, and exits when your text is done. It never
+saves or logs the picture or what it read.
+
+It needs Hyprland, `grim`, and `tesseract` with its English data. Its model is
+not published yet. If you have it, put `model.onnx` and `tokenizer.json` in
+`~/.local/share/murmur/models/screen-words`, then turn it on in `murmur settings`.
+
+It never looks at windows whose class or title contains anything in `skip`, or
+that have Hyprland's `no_screen_share` rule. The default list covers password
+managers, banks, and private browsing. Chromium browsers don't say which windows
+are private, so all of theirs are skipped. Setting `skip` replaces the whole
+list, and `murmur config` prints it:
+
+```toml
+[screen]
+enabled = true
+skip = ["keepass", "bank", "private browsing", "chromium"]
+```
+
 ## Sounds you make
 
 Crumble can spot mouth sounds such as "kablow" and "whoosh". In apps that take
@@ -291,6 +322,7 @@ request if they exit.
 - `crates/murmur-core`: shared config, IPC, vocabulary and chat learning code.
 - `crates/murmur-bonk`: helper process linking llama.cpp's `mtmd` C API to pull
   encoder states for the S2-Bonk Nano Head.
+- `crates/murmur-screen`: helper process that reads one window for one dictation.
 - `window/`: `murmur-window` and `murmur-settings`, standalone Blood programs
   driven over stdin and stdout JSON lines.
 
@@ -321,6 +353,11 @@ pipeline without pasting. Daemon logs record timings only, never what was said.
   and audio encoding.
 - [Blood](https://github.com/anomalyco/blood) for the recorder and settings
   windows.
+- [Tesseract](https://github.com/tesseract-ocr/tesseract) for reading the screen,
+  [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
+  (Apache 2.0) as the starting point for the model that picks words from it, and
+  the CMU Pronouncing Dictionary for matching them by sound, under the terms in
+  [crates/murmur-screen/words/LICENSE](crates/murmur-screen/words/LICENSE).
 - SCOWL for the English word lists in `crates/murmur-core/words/`, under the
   terms in [crates/murmur-core/words/COPYRIGHT](crates/murmur-core/words/COPYRIGHT).
 

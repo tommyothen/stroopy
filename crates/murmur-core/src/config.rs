@@ -11,6 +11,7 @@ pub struct Config {
     pub cleanup: CleanupConfig,
     pub vocabulary: VocabularyConfig,
     pub sounds: SoundsConfig,
+    pub screen: ScreenConfig,
     pub ipc: IpcConfig,
     /// Recording stops by itself after this long.
     pub max_recording_secs: u64,
@@ -30,6 +31,7 @@ impl Default for Config {
             cleanup: CleanupConfig::default(),
             vocabulary: VocabularyConfig::default(),
             sounds: SoundsConfig::default(),
+            screen: ScreenConfig::default(),
             ipc: IpcConfig::default(),
             max_recording_secs: 600,
             recorder: RecorderConfig::default(),
@@ -223,6 +225,74 @@ impl Default for SoundsConfig {
     }
 }
 
+/// Experimental. Spells words the way the window you're talking into does, all
+/// on this machine. It can pick the wrong word, and can't promise to leave out
+/// every private one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ScreenConfig {
+    pub enabled: bool,
+    /// Windows it never looks at, by any part of their class or title.
+    pub skip: Vec<String>,
+    /// The program that does the looking.
+    pub program: PathBuf,
+    /// The folder with `model.onnx` and `tokenizer.json`.
+    pub model: PathBuf,
+}
+
+impl Default for ScreenConfig {
+    fn default() -> Self {
+        let skip = [
+            // Passwords.
+            "1password",
+            "authenticator",
+            "bitwarden",
+            "dashlane",
+            "enpass",
+            "gcr-prompter",
+            "keepass",
+            "kwallet",
+            "lastpass",
+            "pass",
+            "pinentry",
+            "polkit",
+            "seahorse",
+            "vault",
+            // Money.
+            "bank",
+            "barclays",
+            "halifax",
+            "hsbc",
+            "lloyds",
+            "monzo",
+            "natwest",
+            "paypal",
+            "revolut",
+            "santander",
+            "starling",
+            // Private windows that say so.
+            "incognito",
+            "inprivate",
+            "private browsing",
+            "private tab",
+            // These don't say so, so it has to skip all of their windows.
+            "brave",
+            "chrome",
+            "chromium",
+            "helium",
+            "microsoft-edge",
+            "opera",
+            "vivaldi",
+        ];
+        Self {
+            enabled: false,
+            skip: skip.map(Into::into).to_vec(),
+            program: "murmur-screen".into(),
+            model: models_dir().join("screen-words"),
+        }
+    }
+}
+
 /// How to ask the cleanup model for its work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -294,6 +364,8 @@ pub fn parse(raw: &str) -> anyhow::Result<Config> {
     expand_home(&mut sounds.head);
     expand_home(&mut sounds.model);
     expand_home(&mut sounds.mmproj);
+    expand_home(&mut cfg.screen.program);
+    expand_home(&mut cfg.screen.model);
     expand_home(&mut cfg.window);
     expand_home(&mut cfg.settings);
     expand_home(&mut cfg.llama_server);

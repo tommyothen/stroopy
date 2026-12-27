@@ -100,6 +100,13 @@ impl Heard {
         &self.text
     }
 
+    /// Takes a better spelling, unless it lost a sound.
+    pub fn respell(&mut self, text: String) {
+        if text.matches(STAND_IN).count() == self.sounds.len() {
+            self.text = text;
+        }
+    }
+
     /// Puts the tags into the cleaned text, or None if cleanup lost one.
     pub fn tag(&self, cleaned: &str) -> Option<String> {
         let pieces = self.pieces(cleaned)?;

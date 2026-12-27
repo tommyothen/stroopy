@@ -1,0 +1,19 @@
+[package]
+name = "murmur-screen"
+description = "Experimental: spells words the way the window you're dictating into does"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+murmur-core = { workspace = true }
+anyhow = { workspace = true }
+serde_json = { workspace = true }
+fancy-regex = "0.14"
+regex = "1"
+rten = "0.28"
+tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
+unicode-casefold = "0.2"
+unicode-normalization = "0.1"
+rapidfuzz = "0.5"

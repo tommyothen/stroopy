@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/murmur-core", "crates/murmurd", "crates/murmur", "crates/murmur-bonk"]
+members = ["crates/murmur-core", "crates/murmurd", "crates/murmur", "crates/murmur-bonk", "crates/murmur-screen"]
 resolver = "2"
 
 [workspace.package]

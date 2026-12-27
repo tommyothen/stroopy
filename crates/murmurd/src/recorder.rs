@@ -12,6 +12,7 @@ use crate::{
     levels::Analyzer,
     live::Live,
     rewind::{Keys, Tape},
+    screen::Screen,
     sounds::Sounds,
     terminal,
     textbox::TextBox,
@@ -41,7 +42,7 @@ struct Take {
     analyzer: Analyzer,
     live: Live,
     tape: Tape,
-    started_in: JoinHandle<Option<Window>>,
+    started_in: JoinHandle<(Option<Window>, Option<Box<Screen>>)>,
 }
 
 /// The loaded models. Changing one in the settings swaps the whole set.
@@ -177,7 +178,12 @@ pub async fn run(mut cfg: Config) -> Result<()> {
             (Command::Start | Command::Toggle, None) => {
                 match Microphone::open(Duration::from_secs(cfg.max_recording_secs)) {
                     Ok(microphone) => {
-                        let started_in = tokio::spawn(focus::focused());
+                        let screen = cfg.screen.clone();
+                        let started_in = tokio::spawn(async move {
+                            let window = focus::focused().await;
+                            let screen = Screen::look(&screen, window.as_ref());
+                            (window, screen)
+                        });
                         if let (Some(textbox), Place::Cursor) = (&textbox, cfg.recorder.place) {
                             textbox.open(cfg.recorder.size);
                         }
@@ -239,7 +245,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                     ipc.finished(result);
                     ipc.set_recording(false);
                 };
-                let started_in = started_in.await.ok().flatten();
+                let (started_in, screen) = started_in.await.unwrap_or_default();
                 let target = Target::of(started_in, textbox.as_ref()).await;
                 match microphone.close().await {
                     Ok(samples) if !edit.kept.is_empty() || audio::has_speech(&samples) => {
@@ -253,6 +259,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                         models.jobs.send(Job::Dictation {
                             samples,
                             edit,
+                            screen,
                             target,
                             kept,
                         })?;

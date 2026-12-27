@@ -1,0 +1,120 @@
+ElevenLabs|eleven labs
+OpenAI|open A I
+ChatGPT|chat G P T
+Anthropic|anthropic
+DeepSeek|deep seek
+Mistral|mistral
+Ollama|oh lahma
+llama.cpp|lahma C P P
+Hugging Face|hugging face
+PyTorch|pie torch
+NumPy|num pie
+ComfyUI|comfy U I
+OpenRouter|open router
+JavaScript|java script
+TypeScript|type script
+GraphQL|graph Q L
+PostgreSQL|postgres Q L
+Postgres|postgres
+SQLite|S Q lite
+MySQL|my S Q L
+Node.js|node J S
+Next.js|next J S
+Vue.js|view J S
+Nuxt|nuxt
+SvelteKit|svelte kit
+Three.js|three J S
+jQuery|jay query
+Tailwind CSS|tailwind C S S
+shadcn|shad C N
+Zustand|zoo shtant
+ArkType|ark type
+tRPC|T R P C
+TanStack|tan stack
+Vite|veet
+Vitest|vee test
+esbuild|E S build
+Turborepo|turbo repo
+ESLint|E S lint
+Playwright|playwright
+pnpm|P N P M
+Deno|dee no
+WebSocket|web socket
+WebGPU|web G P U
+OAuth|oh auth
+Django|jango
+FastAPI|fast A P I
+Supabase|soopa base
+Firebase|fire base
+MongoDB|mongo D B
+DynamoDB|dynamo D B
+ClickHouse|click house
+DuckDB|duck D B
+MariaDB|maria D B
+Elasticsearch|elastic search
+Prisma|prisma
+RabbitMQ|rabbit M Q
+Kafka|kafka
+gRPC|G R P C
+BigQuery|big query
+PostHog|post hog
+Datadog|data dog
+Grafana|gruh fahna
+Cloudflare|cloud flare
+Vercel|ver sell
+Netlify|net liff eye
+Heroku|huh roe koo
+DigitalOcean|digital ocean
+Hetzner|hetz ner
+Kubernetes|koober netties
+kubectl|cube control
+Terraform|terraform
+Nginx|engine X
+Traefik|traffic
+WireGuard|wire guard
+Tailscale|tail scale
+Proxmox|prox mox
+OpenWrt|open W R T
+GitHub|git hub
+GitLab|git lab
+Bitbucket|bit bucket
+Forgejo|for jay yo
+VS Code|V S code
+Neovim|neo vim
+JetBrains|jet brains
+PyCharm|pie charm
+Xcode|ex code
+tmux|tee mux
+ripgrep|rip grep
+Ghostty|ghost tee
+WezTerm|wez term
+FFmpeg|F F mpeg
+PowerShell|power shell
+Ubuntu|oo boon too
+CachyOS|cashy O S
+NixOS|nix O S
+systemd|system dee
+PipeWire|pipe wire
+Hyprland|hyper land
+Wayland|way land
+Waybar|way bar
+macOS|mac O S
+Raspberry Pi|raspberry pie
+Home Assistant|home assistant
+OpenGL|open G L
+JWT|J W T
+regex|redge ex
+YAML|yammel
+Qdrant|quadrant
+Weaviate|weave ee ate
+Auth0|auth zero
+Cloudinary|cloudinary
+CodeSandbox|code sandbox
+PocketBase|pocket base
+Biome|bi ome
+SonarQube|sonar cube
+BrowserStack|browser stack
+StackBlitz|stack blitz
+Codecov|code cov
+Bitwarden|bit warden
+NocoDB|no co D B

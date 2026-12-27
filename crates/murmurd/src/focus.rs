@@ -14,6 +14,10 @@ pub struct Window {
     pub address: String,
     pub class: String,
     pub title: String,
+    /// What screen capture knows it by.
+    #[serde(rename = "stableId", default)]
+    pub stable_id: String,
+    pub size: (u32, u32),
 }
 
 /// Without it there is no way to tell which window you're in.

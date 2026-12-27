@@ -1,6 +1,6 @@
 {
   lib, callPackage, rustPlatform, runCommand, makeWrapper,
-  mesa, pipewire, wtype, wl-clipboard,
+  mesa, pipewire, wtype, wl-clipboard, grim, tesseract,
 }:
 
 let
@@ -20,6 +20,8 @@ let
   };
 
   tools = lib.makeBinPath [ llama pipewire wtype wl-clipboard ];
+
+  reading = lib.makeBinPath [ grim (tesseract.override { enableLanguages = [ "eng" ]; }) ];
 
   # Limit probing to desktop drivers and the software fallback.
   drivers = lib.concatMapStringsSep ":"
@@ -49,6 +51,7 @@ runCommand "murmur-${version}" {
     --prefix PATH : "$out/bin:${tools}" "''${gpu[@]}" \
     --run "$(usageGuard 'murmurd')"
   makeWrapper ${rust}/bin/murmur-bonk "$out/bin/murmur-bonk" "''${gpu[@]}"
+  makeWrapper ${rust}/bin/murmur-screen "$out/bin/murmur-screen" --prefix PATH : "${reading}"
   makeWrapper ${windows}/bin/murmur-window "$out/bin/murmur-window" "''${gpu[@]}" \
     --run "$(usageGuard 'murmur-window [size] [position] < events.jsonl')"
   makeWrapper ${windows}/bin/murmur-settings "$out/bin/murmur-settings" "''${gpu[@]}" \

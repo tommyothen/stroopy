@@ -8,6 +8,7 @@ use crate::{
     kept::{self, Kept},
     paste,
     rewind::Edit,
+    screen::Screen,
     sounds::{Heard, Sounds},
     speech, terminal,
     textbox::TextBox,
@@ -32,6 +33,8 @@ pub enum Job {
         samples: Vec<f32>,
         /// What you took back while talking.
         edit: Edit,
+        /// None unless you turned it on.
+        screen: Option<Box<Screen>>,
         target: Target,
         /// None if it couldn't be saved.
         kept: Option<Kept>,
@@ -105,9 +108,10 @@ impl Worker {
             Job::Dictation {
                 samples,
                 edit,
+                screen,
                 target,
                 kept,
-            } => return self.dictate(&samples, &edit, target, kept).await,
+            } => return self.dictate(&samples, &edit, screen, target, kept).await,
             Job::File(path, reply) => (self.file(&path).await, reply),
             Job::Recover(reply) => (self.recover().await, reply),
         };
@@ -118,8 +122,15 @@ impl Worker {
         let _ = reply.send(answer);
     }
 
-    async fn dictate(&self, samples: &[f32], edit: &Edit, target: Target, kept: Option<Kept>) {
-        let finished = match self.finish(samples, edit).await {
+    async fn dictate(
+        &self,
+        samples: &[f32],
+        edit: &Edit,
+        screen: Option<Box<Screen>>,
+        target: Target,
+        kept: Option<Kept>,
+    ) {
+        let finished = match self.finish(samples, edit, screen).await {
             Ok(finished) if finished.heard.is_empty() => Err(anyhow!("no words in that")),
             finished => finished,
         };
@@ -165,7 +176,7 @@ impl Worker {
 
     async fn file(&self, path: &Path) -> Result<Event> {
         let samples = speech::from_wav(path).with_context(|| path.display().to_string())?;
-        let finished = self.finish(&samples, &Edit::default()).await?;
+        let finished = self.finish(&samples, &Edit::default(), None).await?;
         self.ipc.set_speed(finished.speech_ms, finished.cleanup_ms);
         Ok(Event::Done {
             raw: finished.heard.raw(),
@@ -183,7 +194,7 @@ impl Worker {
                 tracing::warn!("a kept recording can't be read");
                 continue;
             };
-            let finished = self.finish(&samples, &Edit::default()).await?;
+            let finished = self.finish(&samples, &Edit::default(), None).await?;
             if finished.heard.is_empty() {
                 continue;
             }
@@ -204,18 +215,30 @@ impl Worker {
         })
     }
 
-    async fn finish(&self, samples: &[f32], edit: &Edit) -> Result<Finished> {
+    async fn finish(
+        &self,
+        samples: &[f32],
+        edit: &Edit,
+        mut screen: Option<Box<Screen>>,
+    ) -> Result<Finished> {
         let started = Instant::now();
-        let heard = self
+        let mut heard = self
             .sounds
             .transcribe_after(&self.transcriber, &edit.kept, samples)
             .await?;
+        if let Some(text) = respell(&mut screen, heard.text()).await {
+            heard.respell(text);
+        }
         let speech_ms = started.elapsed().as_millis() as u64;
 
         let started = Instant::now();
         // Fixed again afterwards, as cleanup can change a word back.
         let cleaned = self.clean(heard.text(), !edit.is_empty()).await;
-        let cleaned = edit.enforce(heard.text(), &self.transcriber.fix(&cleaned));
+        let mut cleaned = self.transcriber.fix(&cleaned);
+        if let Some(text) = respell(&mut screen, &cleaned).await {
+            cleaned = text;
+        }
+        let cleaned = edit.enforce(heard.text(), &cleaned);
         let text = heard.tag(&cleaned).unwrap_or_else(|| heard.raw());
         let cleanup_ms = started.elapsed().as_millis() as u64;
 
@@ -248,6 +271,17 @@ impl Worker {
         }
         raw.to_owned()
     }
+}
+
+/// Gives up on the screen if it isn't ready, rather than hold up your text.
+async fn respell(screen: &mut Option<Box<Screen>>, text: &str) -> Option<String> {
+    let fixed = screen.as_mut()?.fix(text).await;
+    fixed
+        .inspect_err(|error| {
+            tracing::info!("going without the screen: {error:#}");
+            *screen = None;
+        })
+        .ok()
 }
 
 /// Deletes the recording if its text landed, and otherwise says how to get it back.

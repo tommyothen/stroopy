@@ -11,9 +11,9 @@ use std::{
 };
 
 /// Word lists from SCOWL. Names keep their capital letter.
-static COMMON: LazyLock<HashSet<&str>> =
+pub static COMMON: LazyLock<HashSet<&str>> =
     LazyLock::new(|| include_str!("../words/common.txt").lines().collect());
-static RARE: LazyLock<HashSet<&str>> =
+pub static RARE: LazyLock<HashSet<&str>> =
     LazyLock::new(|| include_str!("../words/rare.txt").lines().collect());
 
 /// Names programmers use, with other ways they get heard.
@@ -461,6 +461,7 @@ mod tests {
             "Go and get the rust off that, then we can react.",
             "She wore a red hat by the lily pond.",
             "Put the tea caddy back on the shelf.",
+            "Apple crumble and custard for pudding.",
         ] {
             assert_eq!(built_in(&VocabularyConfig::default(), &[], text), text);
         }

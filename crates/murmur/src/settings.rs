@@ -34,6 +34,9 @@ struct State {
     position: Position,
     learn: bool,
     words: Vec<Word>,
+    /// The model for words on screen is there to be used.
+    can_look: bool,
+    look: bool,
     speech: Vec<Model>,
     cleanup: Model,
     /// The model for sounds is there to be used.
@@ -70,6 +73,7 @@ enum Change {
     Word { to: String, on: bool },
     Speech { to: String },
     Cleanup { on: bool },
+    Look { on: bool },
     Spot { on: bool },
     Write { to: SoundText },
 }
@@ -150,6 +154,8 @@ fn state(cfg: &Config, learned: &Learned, mine: &[String], speed: (u64, u64)) ->
         position: cfg.recorder.position,
         learn: cfg.vocabulary.learn,
         words: words(&cfg.vocabulary, learned, mine),
+        can_look: cfg.screen.model.join("model.onnx").exists(),
+        look: cfg.screen.enabled,
         speech: speech_models(&cfg.speech.engine),
         cleanup: Model {
             name: name(&cfg.cleanup.engine),
@@ -278,6 +284,7 @@ fn edit(raw: &str, change: &Change) -> Result<String> {
         Change::Position { to } => set(&mut file, "recorder", "position", text(to)?)?,
         Change::Learn { on } => set(&mut file, "vocabulary", "learn", *on)?,
         Change::Cleanup { on } => set(&mut file, "cleanup", "enabled", *on)?,
+        Change::Look { on } => set(&mut file, "screen", "enabled", *on)?,
         Change::Spot { on } => set(&mut file, "sounds", "spot", *on)?,
         Change::Write { to } => set(&mut file, "sounds", "write", text(to)?)?,
         Change::Speech { to } => {

@@ -11,6 +11,7 @@ mod long;
 mod paste;
 mod recorder;
 mod rewind;
+mod screen;
 mod silk;
 mod sounds;
 mod speech;

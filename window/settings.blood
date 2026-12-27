@@ -29,7 +29,7 @@ struct Word { text: str, mine: bool, on: bool }
 struct Model { name: str, file: str, on: bool }
 @derive(std.Json)
 struct Settings {
-    name: str, place: str, size: str, position: str, learn: bool, words: Vec<Word>
+    name: str, place: str, size: str, position: str, learn: bool, words: Vec<Word>, can_look: bool, look: bool
     speech: Vec<Model>, cleanup: Model, can_spot: bool, spot: bool, write: str, speech_ms: u64, cleanup_ms: u64
 }
 
@@ -156,6 +156,17 @@ fn words(s: App, now: Settings, mut v: ui.View<Msg>) {
     }
     v.spacer("gap", .Fill, .Fixed(14.0))
     v.scroll("wall", ui.Box.fill()) { v => wall(now.words, mut v) }
+    v.row("look-row", ui.Box { h: .Fixed(40.0), align: .Center, justify: .SpaceBetween }) { v =>
+        v.text("label", "Use words on screen (Experimental)", text_style(mut v, 15.0, ui.FACE_REGULAR, WHITE))
+        if now.can_look { toggle(mut v, "look", "Use words on screen", now.look) }
+    }
+    let small = text_style(mut v, 13.0, ui.FACE_REGULAR, WHITE)
+    if now.can_look {
+        v.text("where", "Reads the window you're dictating into, only on this computer.", small)
+        v.text("risk", "It can get words wrong, and might not skip every private value.", small)
+    } else {
+        v.text("get", "Needs its own model. The README says where to put it.", small)
+    }
 }
 
 /// Bigger words are used more. Yours are blue to purple.
