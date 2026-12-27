@@ -216,7 +216,7 @@ impl Default for SoundsConfig {
         Self {
             spot: false,
             write: SoundText::Clip,
-            clip_apps: vec!["t3code".into()],
+            clip_apps: vec!["t3code".into(), "obsidian".into()],
             program: "murmur-bonk".into(),
             head: models_dir().join("s2-bonk-nano-head-fp32.safetensors"),
             model: models_dir().join("cohere-transcribe-2.0-nano-Q8_0.gguf"),

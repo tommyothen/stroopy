@@ -253,19 +253,20 @@ followed by `[kablow]` for models that can't listen. Elsewhere it only writes
 `[kablow]`, or `[sound]` if it cannot tell how to spell it.
 You can also have it always write the tag, or leave sounds out.
 
-Sound spotting is off by default; turn it on in `murmur settings`. Only T3 Code
-gets sounds attached to start with. Add other apps by part of their window
-class:
+Sound spotting is off by default; turn it on in `murmur settings`. T3 Code and
+Obsidian get sounds attached to start with. Try other apps by part of their
+window class. VS Code and Thunderbird don't take them, so leave those out:
 
 ```toml
 [sounds]
 spot = true
 write = "clip" # or "tag", "nothing"
-clip_apps = ["t3code", "discord"]
+clip_apps = ["t3code", "obsidian", "discord"]
 ```
 
 Clips are kept in `~/.local/share/murmur/clips` for a week. Only your user can read
-them.
+them. Obsidian copies each one into your vault as well. That copy is yours to
+delete, and undoing the text leaves it there.
 
 It uses ["S2-Bonk" (Nano Head) by "Superwhisper"](https://huggingface.co/superwhisper/s2-bonk).
 Download `s2-bonk-nano-head/s2-bonk-nano-head-fp32.safetensors` from the model
