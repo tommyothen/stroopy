@@ -27,7 +27,7 @@ in {
 
     systemd.user.services.murmurd = {
       Unit = {
-        Description = "Crumble voice typing";
+        Description = "Custard voice typing";
         After = [ "graphical-session.target" "pipewire.service" ];
         PartOf = [ "graphical-session.target" ];
       };
