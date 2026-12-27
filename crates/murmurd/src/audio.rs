@@ -36,7 +36,7 @@ impl Microphone {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
-            .context("could not run pw-record")?;
+            .context("could not run pw-record (install PipeWire, which it comes with)")?;
         let mut stdout = process.stdout.take().context("pw-record has no output")?;
         let samples = Samples::default();
         let sink = Arc::clone(&samples);

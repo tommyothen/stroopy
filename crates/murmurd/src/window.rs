@@ -3,7 +3,7 @@
 //! It only draws. If it crashes, dictation carries on and the next recording
 //! starts a new one.
 
-use crate::textbox::TextBox;
+use crate::{terminal, textbox::TextBox};
 use anyhow::Result;
 use murmur_core::{
     config::{Place, RecorderConfig},
@@ -74,9 +74,13 @@ fn open(program: &PathBuf, look: &RecorderConfig) -> Option<Child> {
         .args([size.as_str(), position.as_str()].into_iter().flatten())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
+        .stderr(terminal::child_errors())
         .kill_on_drop(true)
         .spawn()
-        .inspect_err(|error| tracing::warn!("no recorder window ({}): {error}", program.display()))
+        .inspect_err(|error| {
+            tracing::warn!("no recorder window ({}): {error}", program.display());
+            terminal::problem("The recorder window isn't installed, so you'll only see words in text boxes that support it.");
+        })
         .ok()
 }
 

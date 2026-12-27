@@ -13,6 +13,7 @@ use crate::{
     live::Live,
     rewind::{Keys, Tape},
     sounds::Sounds,
+    terminal,
     textbox::TextBox,
     transcriber::Transcriber,
     window,
@@ -23,6 +24,7 @@ use anyhow::{anyhow, Context, Result};
 use murmur_core::{
     config::{self, Config, Place},
     ipc::{Command, Event},
+    COMMAND, NAME,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::{
@@ -66,14 +68,17 @@ pub async fn run(mut cfg: Config) -> Result<()> {
     let (command_tx, mut commands) = mpsc::channel(16);
     let ipc = Arc::new(IpcServer::new(command_tx.clone()));
     let rewind_keys = Keys::start(command_tx);
-    let listener = ipc.bind(&cfg.ipc.socket_path)?;
+    let listener = ipc.bind(&cfg.ipc.socket_path).await?;
     tokio::spawn({
         let ipc = Arc::clone(&ipc);
         async move { ipc.serve(listener).await }
     });
 
     let textbox = TextBox::start()
-        .inspect_err(|error| tracing::warn!("can't type into text boxes, pasting: {error:#}"))
+        .inspect_err(|error| {
+            tracing::warn!("can't type into text boxes, pasting: {error:#}");
+            terminal::problem("This desktop won't let it type for you, so it will paste instead. You won't see words as you talk.");
+        })
         .ok();
     let (look, looks) = watch::channel(cfg.recorder.clone());
     tokio::spawn(window::run(
@@ -110,7 +115,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
     match kept::cut_off() {
         Ok(0) => {}
         Ok(n) => ipc.error(&anyhow!(
-            "Murmur stopped before finishing {n} of your recordings. Get them back with `murmur recover`"
+            "{NAME} stopped before finishing {n} of your recordings. Get them back with `{COMMAND} recover`"
         )),
         Err(error) => tracing::warn!("can't look for unfinished recordings: {error:#}"),
     }
@@ -122,6 +127,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
         ipc.send(Event::Words { text });
     };
     tracing::info!("ready");
+    terminal::ready().await;
 
     loop {
         rewind_keys.set(take.is_some());
@@ -242,6 +248,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                     }
                     Ok(_) => {
                         tracing::info!("no speech in that recording");
+                        terminal::quietly("Didn't hear anything");
                         give_up();
                     }
                     Err(error) => {
@@ -313,6 +320,9 @@ pub async fn run(mut cfg: Config) -> Result<()> {
         let samples = take.microphone.close().await?;
         if audio::has_speech(&samples) {
             Kept::save(&samples).context("could not keep your last recording")?;
+            terminal::problem(&format!(
+                "You were still talking, so that's saved. `{COMMAND} recover` gets it back."
+            ));
         }
     }
     Ok(())

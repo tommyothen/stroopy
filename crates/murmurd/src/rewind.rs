@@ -5,6 +5,7 @@ use crate::{
     audio::{self, SAMPLE_RATE},
     focus::Events,
     ipc::Request,
+    terminal,
 };
 use anyhow::{ensure, Result};
 use murmur_core::ipc::Command;
@@ -211,6 +212,9 @@ impl Keys {
                 let on = *wanted.borrow_and_update();
                 if let Err(error) = bind(on).await {
                     tracing::warn!("no rewind keys: {error:#}");
+                    if on {
+                        terminal::problem("Backspace can't take words back here. That needs Hyprland with its Lua config.");
+                    }
                 }
             }
         });

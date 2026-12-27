@@ -4,7 +4,7 @@
 //! take the daemon down with it. The next request starts a crashed server again.
 
 use anyhow::{anyhow, bail, Context, Result};
-use murmur_core::config::Engine;
+use murmur_core::{config::Engine, COMMAND};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -87,7 +87,10 @@ impl Client {
         }
         for path in [Some(model), mmproj.as_ref()].into_iter().flatten() {
             if !path.exists() {
-                bail!("model not found: {}", path.display());
+                bail!(
+                    "model not found: {}. Put it there, or choose another in `{COMMAND} settings`",
+                    path.display()
+                );
             }
         }
 
@@ -117,9 +120,12 @@ impl Client {
             );
         }
         let started = Instant::now();
-        let child = command
-            .spawn()
-            .with_context(|| format!("could not run {}", self.llama_server.display()))?;
+        let child = command.spawn().with_context(|| {
+            format!(
+                "could not run {} (install llama.cpp, which it comes with)",
+                self.llama_server.display()
+            )
+        })?;
         let mut server = Server { child, port };
         self.wait_until_ready(&mut server).await?;
         tracing::info!(

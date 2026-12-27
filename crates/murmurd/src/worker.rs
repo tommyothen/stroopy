@@ -9,12 +9,12 @@ use crate::{
     paste,
     rewind::Edit,
     sounds::{Heard, Sounds},
-    speech,
+    speech, terminal,
     textbox::TextBox,
     transcriber::Transcriber,
 };
 use anyhow::{anyhow, bail, Context, Result};
-use murmur_core::{config::Config, ipc::Event};
+use murmur_core::{config::Config, ipc::Event, COMMAND};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -68,6 +68,7 @@ pub async fn spawn(
         if worker.cfg.cleanup.enabled {
             if let Err(error) = worker.cleanup.warm_up().await {
                 tracing::warn!("cleanup model unavailable: {error:#}");
+                terminal::problem(&format!("The cleanup model isn't set up, so ums and stumbles will stay in. `{COMMAND} settings` can change it."));
             }
         }
         Ok(())
@@ -129,6 +130,8 @@ impl Worker {
         };
         self.ipc.set_speed(finished.speech_ms, finished.cleanup_ms);
         let missed = finished.heard.missed;
+        let millis = finished.speech_ms + finished.cleanup_ms;
+        let text = finished.text.clone();
         let delivery = Delivery {
             target,
             textbox: self.textbox.clone(),
@@ -138,7 +141,10 @@ impl Worker {
         };
         let whole = move |()| match missed {
             true => Err(anyhow!("part of that came back empty")),
-            false => Ok(()),
+            false => {
+                terminal::typed(&text, millis);
+                Ok(())
+            }
         };
         match delivery.run().await {
             Ok(None) => settle(&self.ipc, kept, whole(())),
@@ -246,7 +252,8 @@ fn settle(ipc: &IpcServer, kept: Option<Kept>, landed: Result<()>) {
         (Ok(()), None) => {}
         (Err(error), Some(kept)) => {
             kept.leave();
-            ipc.error(&error.context("Recording kept, get it back with `murmur recover`"));
+            let how = format!("Recording kept, get it back with `{COMMAND} recover`");
+            ipc.error(&error.context(how));
         }
         (Err(error), None) => ipc.error(&error),
     }

@@ -14,6 +14,7 @@ mod rewind;
 mod silk;
 mod sounds;
 mod speech;
+mod terminal;
 mod textbox;
 mod transcriber;
 mod window;
@@ -25,8 +26,22 @@ use tracing_subscriber::{fmt, EnvFilter};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if terminal::start() {
+        terminal::quietly("Getting ready...");
+        if let Err(error) = run().await {
+            terminal::error(&error);
+            std::process::exit(1);
+        }
+        // Below the ^C.
+        terminal::say("\nBye!");
+        return Ok(());
+    }
     fmt()
         .with_env_filter(EnvFilter::from_default_env().add_directive("murmurd=info".parse()?))
         .init();
+    run().await
+}
+
+async fn run() -> Result<()> {
     recorder::run(murmur_core::config::load()?).await
 }

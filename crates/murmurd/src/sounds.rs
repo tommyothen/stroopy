@@ -7,12 +7,14 @@
 use crate::{
     audio,
     rewind::Word,
+    terminal,
     transcriber::{Said, Transcriber},
 };
 use anyhow::{Context, Result};
 use murmur_core::{
     config::{SoundText, SoundsConfig},
     vocabulary::is_common,
+    COMMAND,
 };
 use std::{process::Stdio, sync::Mutex, time::Duration};
 use tokio::{
@@ -141,6 +143,7 @@ impl Sounds {
         if cfg.spot {
             if let Err(error) = self.ready(&cfg, &mut *self.helper.lock().await).await {
                 tracing::warn!("can't spot sounds: {error:#}");
+                terminal::problem(&format!("Sounds like \"kablow\" won't be picked up, as their model isn't set up. Everything else works. `{COMMAND} settings` can turn them off."));
             }
         }
     }
@@ -262,6 +265,7 @@ impl Sounds {
             .args([&cfg.mmproj, &cfg.model, &cfg.head])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(terminal::child_errors())
             .kill_on_drop(true)
             .spawn()
             .with_context(|| format!("could not run {}", cfg.program.display()))?;

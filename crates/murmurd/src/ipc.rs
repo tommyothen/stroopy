@@ -1,5 +1,6 @@
 //! The Unix socket that key bindings, the CLI and the recorder window use.
 
+use crate::terminal;
 use anyhow::{bail, Result};
 use murmur_core::ipc::{Command, Event};
 use std::{collections::VecDeque, path::Path, sync::Mutex};
@@ -57,8 +58,11 @@ impl IpcServer {
     }
 
     /// Refuses to take the socket from a daemon that is still running.
-    pub fn bind(&self, path: &Path) -> Result<UnixListener> {
+    pub async fn bind(&self, path: &Path) -> Result<UnixListener> {
         if std::os::unix::net::UnixStream::connect(path).is_ok() {
+            if let Some(how) = terminal::already_running().await {
+                bail!(how);
+            }
             bail!("murmurd is already running on {}", path.display());
         }
         if path.exists() {
@@ -127,6 +131,7 @@ impl IpcServer {
 
     pub fn error(&self, error: &anyhow::Error) {
         tracing::error!("{error:#}");
+        terminal::error(error);
         self.send(Event::Error {
             message: format!("{error:#}"),
         });

@@ -5,7 +5,7 @@ use crate::{
     kept,
     paste::{copy, is_terminal, select_back, Paster},
     sounds::{Heard, Piece, Sound},
-    speech,
+    speech, terminal,
     textbox::TextBox,
 };
 use anyhow::{bail, Result};
@@ -108,6 +108,7 @@ impl Delivery {
             return self.give_back("you weren't in a window").await;
         }
         tracing::info!("you moved, so the text waits for you to come back");
+        terminal::quietly("You moved, so the text is waiting for you to come back");
         let delivery = self;
         Ok(Some(Waiting { delivery, left }))
     }
