@@ -1,6 +1,7 @@
 {
   lib, callPackage, rustPlatform, runCommand, makeWrapper,
   mesa, pipewire, wtype, wl-clipboard, grim, tesseract, glib,
+  coreutils, libglvnd, libx11, libxext, replaceVars,
 }:
 
 let
@@ -27,6 +28,11 @@ let
   drivers = lib.concatMapStringsSep ":"
     (name: "${mesa}/share/vulkan/icd.d/${name}_icd.x86_64.json")
     [ "intel" "intel_hasvk" "radeon" "nouveau" "lvp" ];
+
+  nvidia = replaceVars ./nvidia.sh {
+    inherit coreutils;
+    libraries = lib.makeLibraryPath [ libglvnd libx11 libxext ];
+  };
 in
 runCommand "murmur-${version}" {
   nativeBuildInputs = [ makeWrapper ];
@@ -34,11 +40,12 @@ runCommand "murmur-${version}" {
 } ''
   # On a standalone Nix installation, use Mesa's store paths in place of
   # the host ICDs, which expect libraries from the host's dynamic linker.
+  # NVIDIA's is the exception, see nvidia.sh. A VK_DRIVER_FILES already set wins.
   gpu=(
-    --run 'if [[ ! -d /run/opengl-driver ]]; then'
+    --run 'if [[ ! -d /run/opengl-driver ]]; then hostDrivers=''${VK_DRIVER_FILES-}'
     --set-default VK_DRIVER_FILES ${drivers}
     --set-default VK_IMPLICIT_LAYER_PATH ${mesa}/share/vulkan/implicit_layer.d
-    --run 'fi'
+    --run '[[ -n $hostDrivers ]] || . ${nvidia}; fi'
   )
 
   # These helpers otherwise ignore help flags and open the display or start a daemon.

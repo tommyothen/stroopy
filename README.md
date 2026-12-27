@@ -77,6 +77,9 @@ This runs `murmurd` with your session and leaves `config.toml` for you and the
 settings window to edit. You still need the models below. `nix run .` runs the
 CLI from a checkout.
 
+Outside NixOS, NVIDIA cards use the driver your distribution installed. The first
+dictation takes a while as the card prepares its shaders; later ones don't.
+
 ### Models
 
 Save the default models in `~/.local/share/murmur/models`:
