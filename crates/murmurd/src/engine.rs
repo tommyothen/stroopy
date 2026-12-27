@@ -14,14 +14,14 @@ use tokio::sync::Mutex;
 
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How many tokens a local model can read and write in one go.
-pub const CONTEXT: u32 = 4096;
-
 /// One model slot. `post` works the same for local and remote models.
 pub struct Client {
     http: reqwest::Client,
     engine: Engine,
     llama_server: PathBuf,
+    /// How many tokens a local model can read and write in one go. It takes
+    /// memory whether they're used or not.
+    pub context: u32,
     local: Mutex<Option<Server>>,
 }
 
@@ -31,18 +31,24 @@ struct Server {
 }
 
 impl Client {
-    pub fn new(engine: Engine, llama_server: PathBuf) -> Self {
+    pub fn new(engine: Engine, llama_server: PathBuf, context: u32) -> Self {
         Self {
             http: http(&engine),
             engine,
             llama_server,
+            context,
             local: Mutex::new(None),
         }
     }
 
-    /// Loads a local model now, so the first dictation doesn't wait for it.
+    /// Loads a local model now, so the dictation doesn't wait for it.
     pub async fn warm_up(&self) -> Result<()> {
         self.base_url().await.map(drop)
+    }
+
+    /// Frees a local model's memory. The next request loads it again.
+    pub async fn unload(&self) {
+        *self.local.lock().await = None;
     }
 
     /// Model name to send. llama-server ignores it.
@@ -100,7 +106,9 @@ impl Client {
         command
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .args(["--parallel", "1", "--jinja"])
-            .args(["--ctx-size", &CONTEXT.to_string()])
+            .args(["--ctx-size", &self.context.to_string()])
+            // The scratch space grows with this. 512 for 4096 is its own default.
+            .args(["--ubatch-size", &(self.context / 8).to_string()])
             .arg("--model")
             .arg(model)
             .stdin(Stdio::null())
@@ -150,7 +158,7 @@ impl Client {
                     return Ok(());
                 }
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         bail!(
             "llama-server was not ready after {}s",

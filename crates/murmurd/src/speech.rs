@@ -2,7 +2,7 @@
 
 use crate::{
     audio::SAMPLE_RATE,
-    engine::{self, Client, CONTEXT},
+    engine::{self, Client},
 };
 use anyhow::{ensure, Result};
 use reqwest::multipart::{Form, Part};
@@ -45,7 +45,7 @@ pub async fn transcribe(client: &Client, wav: Vec<u8>, language: &str) -> Result
     // The server doesn't say when a reply was cut off for running out of room.
     let used = reply.usage.map_or(0, |usage| usage.total_tokens);
     ensure!(
-        !client.is_local() || used < CONTEXT,
+        !client.is_local() || used < client.context,
         "the speech model ran out of room"
     );
     Ok(reply.text.trim().to_owned())

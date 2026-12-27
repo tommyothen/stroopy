@@ -15,6 +15,9 @@ pub struct Config {
     pub ipc: IpcConfig,
     /// Recording stops by itself after this long.
     pub max_recording_secs: u64,
+    /// Local models leave memory after this long without a dictation, and load
+    /// again when you next talk. 0 keeps them loaded.
+    pub unload_after_secs: u64,
     pub recorder: RecorderConfig,
     /// The recorder window. Dictation works without it.
     pub window: PathBuf,
@@ -34,6 +37,7 @@ impl Default for Config {
             screen: ScreenConfig::default(),
             ipc: IpcConfig::default(),
             max_recording_secs: 600,
+            unload_after_secs: 300,
             recorder: RecorderConfig::default(),
             window: "murmur-window".into(),
             settings: "murmur-settings".into(),

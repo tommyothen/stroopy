@@ -167,13 +167,24 @@ impl Sounds {
 
     /// Loads the model now, so the first dictation doesn't wait for it.
     pub async fn warm_up(&self) {
+        if let Err(error) = self.load().await {
+            tracing::warn!("can't spot sounds: {error:#}");
+            terminal::problem(&format!("Sounds like \"kablow\" won't be picked up, as their model isn't set up. Everything else works. `{COMMAND} settings` can turn them off."));
+        }
+    }
+
+    /// Does nothing if you don't want sounds, or it's already loaded.
+    pub async fn load(&self) -> Result<()> {
         let cfg = self.cfg.lock().unwrap().clone();
         if cfg.spot {
-            if let Err(error) = self.ready(&cfg, &mut *self.helper.lock().await).await {
-                tracing::warn!("can't spot sounds: {error:#}");
-                terminal::problem(&format!("Sounds like \"kablow\" won't be picked up, as their model isn't set up. Everything else works. `{COMMAND} settings` can turn them off."));
-            }
+            self.ready(&cfg, &mut *self.helper.lock().await).await?;
         }
+        Ok(())
+    }
+
+    /// Frees the model's memory. The next dictation loads it again.
+    pub async fn unload(&self) {
+        *self.helper.lock().await = None;
     }
 
     pub async fn transcribe(&self, transcriber: &Transcriber, samples: &[f32]) -> Result<Heard> {
@@ -257,6 +268,11 @@ impl Sounds {
 
     /// Where the sounds are in what you've said lately.
     pub async fn spot_live(self: &Arc<Self>, samples: Vec<f32>) -> Vec<(usize, usize)> {
+        // Your words shouldn't wait for this model to load. The final transcript
+        // does, so no sound is missed.
+        if !matches!(self.helper.try_lock().as_deref(), Ok(Some(_))) {
+            return Vec::new();
+        }
         let cfg = self.cfg.lock().unwrap().clone();
         let sounds = Arc::clone(self);
         // Live words can stop at any moment. On its own, this still gets to finish

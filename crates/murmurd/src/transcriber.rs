@@ -10,6 +10,9 @@ use anyhow::Result;
 use murmur_core::config::Config;
 use std::sync::Arc;
 
+/// Room for half a minute of sound and its words.
+const CONTEXT: u32 = 4096;
+
 pub struct Transcriber {
     pub speech: Client,
     language: String,
@@ -25,7 +28,7 @@ pub struct Said {
 impl Transcriber {
     pub fn new(cfg: &Config, words: Arc<Words>) -> Self {
         Self {
-            speech: Client::new(cfg.speech.engine.clone(), cfg.llama_server.clone()),
+            speech: Client::new(cfg.speech.engine.clone(), cfg.llama_server.clone(), CONTEXT),
             language: cfg.speech.language.clone(),
             words,
         }

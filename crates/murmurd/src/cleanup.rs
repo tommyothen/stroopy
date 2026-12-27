@@ -9,6 +9,11 @@ use serde_json::json;
 /// "S1-mini" by "Superwhisper" was trained on this exact wording.
 const S1_MINI: &str = "You are a text normalizer for speech-to-text transcripts. The input begins with a control line specifying the styling, structure, and context settings; clean the transcript to match those settings and output only the cleaned text.";
 
+/// Room for the prompt, one part of a transcript and the tidied version of it.
+pub const CONTEXT: u32 = 2048;
+/// The longest part, in bytes. About two minutes of talking.
+const PART: usize = 2000;
+
 const CHAT: &str = "You clean up dictated text. Reply with the cleaned text only: no preamble, no quotes, no commentary.
 - Remove filler words and false starts. When the speaker corrects themselves, keep only the correction.
 - Add punctuation and capital letters.
@@ -29,6 +34,27 @@ struct Choice {
 #[derive(Deserialize)]
 struct Message {
     content: String,
+}
+
+/// Cuts long transcripts between sentences, into parts the model has room for.
+pub fn parts(transcript: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = transcript.trim();
+    while rest.len() > PART {
+        let most = &rest[..rest.floor_char_boundary(PART)];
+        let cut = most
+            .rfind(". ")
+            .max(most.rfind("? "))
+            .max(most.rfind("! "))
+            .map(|end| end + 1)
+            .or_else(|| most.rfind(char::is_whitespace))
+            .unwrap_or(most.len());
+        let (part, tail) = rest.split_at(cut);
+        parts.push(part);
+        rest = tail.trim_start();
+    }
+    parts.push(rest);
+    parts
 }
 
 /// Fails rather than lose words, so the caller can use the transcript instead.
@@ -127,6 +153,23 @@ mod tests {
         assert!(only_filler("Um, uh... erm."));
         assert!(!only_filler("Um, no."));
         assert!(!only_filler("42"));
+    }
+
+    #[test]
+    fn long_transcripts_are_cut_between_sentences() {
+        let sentence = "We went to the caf\u{e9} and talked about boats. ";
+        let long = sentence.repeat(120);
+        let cut = parts(&long);
+        assert!(cut.len() > 2);
+        assert!(cut
+            .iter()
+            .all(|part| part.len() <= PART && part.ends_with("boats.")));
+        assert_eq!(cut.join(" "), long.trim());
+        assert_eq!(parts("Short."), ["Short."]);
+
+        // Nothing to cut at, and a letter that takes two bytes in the way.
+        let solid = format!("a{}", "\u{e9}".repeat(PART));
+        assert_eq!(parts(&solid).concat(), solid);
     }
 
     #[test]

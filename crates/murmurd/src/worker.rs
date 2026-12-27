@@ -50,7 +50,7 @@ struct Worker {
     ipc: Arc<IpcServer>,
     transcriber: Arc<Transcriber>,
     sounds: Arc<Sounds>,
-    cleanup: Client,
+    cleanup: Arc<Client>,
     textbox: Option<TextBox>,
 }
 
@@ -59,6 +59,7 @@ pub async fn spawn(
     cfg: Config,
     ipc: Arc<IpcServer>,
     transcriber: Arc<Transcriber>,
+    cleanup: Arc<Client>,
     sounds: Arc<Sounds>,
     textbox: Option<TextBox>,
 ) -> Result<mpsc::UnboundedSender<Job>> {
@@ -66,7 +67,7 @@ pub async fn spawn(
         transcriber,
         sounds,
         textbox,
-        cleanup: Client::new(cfg.cleanup.engine.clone(), cfg.llama_server.clone()),
+        cleanup,
         cfg,
         ipc,
     };
@@ -261,6 +262,21 @@ impl Worker {
         if !cfg.enabled || raw.is_empty() || skip {
             return raw.to_owned();
         }
+        // Loading isn't the model being slow, so it doesn't count towards the timeout.
+        if let Err(error) = self.cleanup.warm_up().await {
+            tracing::warn!("no cleanup model, using the raw text: {error:#}");
+            return raw.to_owned();
+        }
+        let mut cleaned = Vec::new();
+        for part in cleanup::parts(raw) {
+            cleaned.push(self.clean_part(part).await);
+        }
+        cleaned.retain(|part| !part.is_empty());
+        cleaned.join(" ")
+    }
+
+    async fn clean_part(&self, raw: &str) -> String {
+        let cfg = &self.cfg.cleanup;
         // Long dictation has more to write, about 1000 characters a minute.
         let timeout = Duration::from_millis(cfg.timeout_ms * (1 + raw.len() as u64 / 500));
         let request = cleanup::clean(&self.cleanup, cfg, raw);

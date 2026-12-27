@@ -5,7 +5,9 @@
 
 use crate::{
     audio::{self, Microphone},
+    cleanup,
     delivery::{self, Target},
+    engine::Client,
     focus::{self, Window},
     ipc::IpcServer,
     kept::{self, Kept},
@@ -33,6 +35,7 @@ use tokio::{
     signal::unix::{signal, SignalKind},
     sync::{mpsc, watch},
     task::{AbortHandle, JoinHandle},
+    time::Instant,
 };
 
 const LEVEL_INTERVAL: Duration = Duration::from_millis(33);
@@ -66,6 +69,8 @@ impl Take {
 /// The loaded models. Changing one in the settings swaps the whole set.
 struct Models {
     transcriber: Arc<Transcriber>,
+    cleanup: Arc<Client>,
+    sounds: Arc<Sounds>,
     jobs: mpsc::UnboundedSender<Job>,
 }
 
@@ -78,8 +83,51 @@ impl Models {
         textbox: Option<TextBox>,
     ) -> Result<Self> {
         let transcriber = Arc::new(Transcriber::new(&cfg, words));
-        let jobs = worker::spawn(cfg, ipc, Arc::clone(&transcriber), sounds, textbox).await?;
-        Ok(Self { transcriber, jobs })
+        let cleanup = Arc::new(Client::new(
+            cfg.cleanup.engine.clone(),
+            cfg.llama_server.clone(),
+            cleanup::CONTEXT,
+        ));
+        let jobs = worker::spawn(
+            cfg,
+            ipc,
+            Arc::clone(&transcriber),
+            Arc::clone(&cleanup),
+            Arc::clone(&sounds),
+            textbox,
+        )
+        .await?;
+        Ok(Self {
+            transcriber,
+            cleanup,
+            sounds,
+            jobs,
+        })
+    }
+
+    /// Loads whatever isn't loaded, without making you wait. Anything that fails
+    /// is tried again, and reported, by the dictation that needs it.
+    fn wake(&self, tidy: bool) {
+        let transcriber = Arc::clone(&self.transcriber);
+        let (cleanup, sounds) = (Arc::clone(&self.cleanup), Arc::clone(&self.sounds));
+        tokio::spawn(async move {
+            // On its own first, so words show up as soon as they can.
+            let _ = transcriber.speech.warm_up().await;
+            let tidy = async {
+                if tidy {
+                    let _ = cleanup.warm_up().await;
+                }
+            };
+            let _ = tokio::join!(tidy, sounds.load());
+        });
+    }
+
+    async fn unload(&self) {
+        tokio::join!(
+            self.transcriber.speech.unload(),
+            self.cleanup.unload(),
+            self.sounds.unload()
+        );
     }
 }
 
@@ -131,6 +179,12 @@ pub async fn run(mut cfg: Config) -> Result<()> {
     // Ticks missed while idle would otherwise all fire when recording starts.
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut take: Option<Take> = None;
+    // When to free the models' memory. None once that's done.
+    let after = |cfg: &Config| match cfg.unload_after_secs {
+        0 => None,
+        secs => Some(Instant::now() + Duration::from_secs(secs)),
+    };
+    let mut unload_at = after(&cfg);
     // The message stays up a moment after you let go.
     let mut warned = false;
     match kept::cut_off() {
@@ -202,16 +256,28 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 match swap {
                     Ok(new) => {
                         models = new;
+                        unload_at = after(&cfg);
                         ipc.forget_speed();
                     }
                     Err(error) => ipc.error(&error),
                 }
                 continue;
             }
+            Some(()) = async { Some(tokio::time::sleep_until(unload_at?).await) }, if take.is_none() => {
+                if ipc.is_processing() {
+                    unload_at = after(&cfg);
+                    continue;
+                }
+                unload_at = None;
+                models.unload().await;
+                tracing::info!("unloaded the models until you next talk");
+                continue;
+            }
             _ = tokio::signal::ctrl_c() => break,
             _ = terminate.recv() => break,
         };
 
+        unload_at = after(&cfg);
         match (command, take.take()) {
             (Command::Start | Command::Toggle, None) => {
                 if std::mem::take(&mut warned) {
@@ -219,6 +285,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 }
                 match Microphone::open(Duration::from_secs(cfg.max_recording_secs)) {
                     Ok(microphone) => {
+                        models.wake(cfg.cleanup.enabled);
                         let mute = Mute::watch(microphone.tag.clone());
                         let screen = cfg.screen.clone();
                         let started_in = tokio::spawn(async move {
@@ -379,6 +446,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                     });
                     loading = Some(task.abort_handle());
                 }
+                unload_at = after(&new);
                 cfg = new;
             }
         }

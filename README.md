@@ -20,6 +20,7 @@ compositors have not been tried. The first version, built around Gemma, is on
   your old clipboard back.
 - Keeps what you said: each recording stays on disk until its text has landed,
   so a crash or a failed paste loses nothing.
+- Notes: a plain window for quick thoughts, typed or spoken, saved as you go.
 - Runs locally: speech recognition, cleanup, vocabulary learning and sound
   spotting all happen on your machine. Nothing leaves it unless you point a
   model at another host.
@@ -245,6 +246,21 @@ enabled = true
 skip = ["keepass", "bank", "private browsing", "chromium"]
 ```
 
+## Notes
+
+`murmur settings` opens the window with your notes, and the settings beside
+them. Type, or click into a note and dictate as you would anywhere else. Notes
+are plain text, and you can search, copy, rename and delete them. Deleting one
+can be undone until you close the window.
+
+Only what you write in Notes is kept. What you dictate into other apps never
+goes there. Each note is a file in `~/.local/share/murmur/notes` that only your
+user can read, saved as you write. A crash or a full disk can't leave half a note
+behind, and the window says so if it can't save.
+
+Titles are the first few words of the note, without a leading "um" or "okay".
+Rename one and it stays as you left it.
+
 ## Sounds you make
 
 Custard can spot mouth sounds such as "kablow" and "whoosh". In apps that take
@@ -253,7 +269,9 @@ followed by `[kablow]` for models that can't listen. Elsewhere it only writes
 `[kablow]`, or `[sound]` if it cannot tell how to spell it.
 You can also have it always write the tag, or leave sounds out.
 
-Sound spotting is off by default; turn it on in `murmur settings`. T3 Code and
+Sound spotting is off by default; turn it on in `murmur settings`. While it's off,
+its model never loads and doesn't need to be there. On, it takes about 575 MB of
+memory while you dictate. T3 Code and
 Obsidian get sounds attached to start with. Try other apps by part of their
 window class. VS Code and Thunderbird don't take them, so leave those out:
 
@@ -312,6 +330,17 @@ API keys never go in `config.toml`. Set `api_key_env` to the name of the
 environment variable holding the key. Run `murmur config` to see the default
 `kind = "local"` engine layout.
 
+## Memory
+
+The local models take about 2 GB while you dictate, most of it graphics memory.
+Laptops often share that with everything else, so the models leave after five
+minutes without a dictation. They load again when you press the key, speech first,
+while Custard is already recording. To keep them loaded, or free them sooner:
+
+```toml
+unload_after_secs = 300 # 0 keeps them loaded
+```
+
 ## How it is put together
 
 Each part runs in its own process so a crash in a model server, a window or
@@ -323,13 +352,14 @@ request if they exit.
   transcription, speaks Wayland `zwp_input_method_v2` with a cursor ribbon,
   falls back to clipboard paste, learns words daily and serves JSON lines on
   `$XDG_RUNTIME_DIR/murmur.sock`.
-- `crates/murmur`: CLI client and `murmur settings` bridge.
+- `crates/murmur`: CLI client, and the side of `murmur settings` that keeps your
+  notes and edits the config.
 - `crates/murmur-core`: shared config, IPC, vocabulary and chat learning code.
 - `crates/murmur-bonk`: helper process linking llama.cpp's `mtmd` C API to pull
   encoder states for the S2-Bonk Nano Head.
 - `crates/murmur-screen`: helper process that reads one window for one dictation.
 - `window/`: `murmur-window` and `murmur-settings`, standalone Blood programs
-  driven over stdin and stdout JSON lines.
+  driven over stdin and stdout JSON lines. They never touch files themselves.
 
 ## Development
 
@@ -337,7 +367,7 @@ request if they exit.
 cargo test
 ```
 
-The test suite covers config parsing, IPC, kept recordings, the silk's movement, vocabulary matching, chat learning,
+The test suite covers config parsing, IPC, notes and their titles, kept recordings, the silk's movement, vocabulary matching, chat learning,
 audio splitting, loudness bands, sound tagging and Wayland text chunking. No
 running daemon or model files are needed.
 
