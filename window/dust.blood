@@ -1,0 +1,440 @@
+/// Silk echo: a word Custard corrected settles out of silk dust, and a little
+/// lifts off the same word nearby. Only for show, on top of text that's already there.
+namespace window.dust
+
+/// Any more words at once is noise.
+pub const MOST: u64 = 4u64
+/// Seconds between one word and the next.
+const STAGGER: f32 = 0.075
+const SETTLE: f32 = 0.385
+const SWEEP: f32 = 0.118
+const REVEAL: f32 = 0.135
+const LIFT: f32 = 0.56
+const CALM: f32 = 0.34
+
+pub extern service Letters {
+    fn draw(@ptr font: [u8], @ptr text: [u8], len: u64, size: f32, x: f32, y: f32, line: f32, mut out: [u8], w: u64) -> u64 = "murmur_letters"
+}
+
+/// A word on the page. Its place is in points from the corner of `inside`.
+pub struct Spot {
+    inside: ui.Id
+    text: str
+    x: f32, y: f32, w: f32, line: f32
+    size: f32
+    bold: bool = false
+    /// Settles into the word, instead of lifting off it.
+    lands: bool = true
+    /// Which word of the sentence it goes with.
+    turn: u64 = 0
+}
+
+@derive(Copy)
+struct Grain {
+    x: f32, y: f32
+    /// Where it comes from, or drifts off to.
+    dx: f32, dy: f32
+    r: f32, alpha: f32
+    dye: Rgb
+    mist: bool
+    start: f32, life: f32
+    swirl: f32
+}
+
+@derive(Copy)
+pub struct Rgb { r: f32, g: f32, b: f32 }
+
+struct Puff {
+    lands: bool
+    start: f32
+    /// In pixels: the picture on the window, and the word inside the picture.
+    x: f32, y: f32, w: u64, h: u64
+    left: f32, top: f32, wide: f32, tall: f32
+    grains: Vec<Grain> = []
+    light: Vec<f32> = []
+    pixels: Vec<u8> = []
+    image: ui.ImageId = ui.ImageId.none()
+}
+
+pub struct Dust {
+    /// The folder the fonts are in.
+    fonts: str = ""
+    spots: Vec<Spot> = []
+    /// Where each spot's surroundings were when it started.
+    seen: Vec<ui.Rect> = []
+    puffs: Vec<Puff> = []
+    started: f32 = 0.0
+    scale: f32 = 1.0
+    /// Reduced motion: a soft tint, with nothing moving.
+    still: bool = false
+    waiting: bool = false
+    running: bool = false
+}
+
+pub fn Dust.play(mut d: Dust, move spots: Vec<Spot>) {
+    d.stop()
+    d.waiting = !spots.is_empty()
+    d.spots = move spots
+}
+
+/// The text underneath was finished all along, so this can happen at any moment.
+pub fn Dust.stop(mut d: Dust) {
+    d.waiting = false
+    d.running = false
+}
+
+pub fn Dust.busy(d: Dust) -> bool { d.waiting || d.running }
+/// Too early to notice if it starts again.
+pub fn Dust.fresh(d: Dust, t: f32) -> bool { d.waiting || (d.running && t - d.started < 0.15) }
+/// Has something to draw, or to clear away.
+pub fn Dust.active(d: Dust) -> bool { d.busy() || !d.puffs.is_empty() }
+
+/// Moves on one frame, after the page has been laid out. `t` is in seconds.
+pub fn Dust.step<Msg>(mut d: Dust, mut sh: ui.Window, scene: ui.Scene<Msg>, t: f32, ink: ui.Color, paper: ui.Color, dark: bool) needs { ui.WindowHost, Letters } {
+    if !d.busy() {
+        for p in d.puffs { sh.release_image(p.image) }
+        d.puffs.clear()
+        return
+    }
+    let now: Vec<ui.Rect> = []
+    for s in d.spots {
+        let .Some(r) = scene.rect_of(s.inside) else {
+            d.stop()
+            return
+        }
+        now.push(r)
+    }
+    let at = t - d.started
+    let moved = d.waiting
+    if !moved { for i in 0..now.len() { if std.f32.abs(now[i].x - d.seen[i].x) + std.f32.abs(now[i].y - d.seen[i].y) > 0.1 { moved = true } } }
+    if moved {
+        // A new note gets its title a moment after its text, which moves it down.
+        // Later on it's you, scrolling.
+        if !d.waiting && at > 0.15 {
+            d.stop()
+            return
+        }
+        if d.waiting { d.started = t }
+        d.waiting = false
+        d.running = true
+        d.seen = move now
+        d.gather(mut sh, dark)
+        at = t - d.started
+    }
+    let left = false
+    for p in mut d.puffs {
+        if at < p.start + p.length(d.still) { left = true }
+        p.paint(at - p.start, t, d.still, rgb(ink), rgb(paper), dark)
+        p.image = sh.replace_image(p.image, p.pixels.view_of(), p.w, p.h)
+    }
+    if !left { d.stop() }
+}
+
+/// Goes on top of the page, and must fill the window.
+pub fn Dust.draw<Msg>(d: Dust, mut v: ui.View<Msg>) {
+    let scale = d.scale
+    if !d.running { return }
+    for i in 0..d.puffs.len() {
+        let p = d.puffs[i]
+        v.col_ix(i, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: p.x / scale, top: p.y / scale, right: 0.0, bottom: 0.0 } }) { v =>
+            v.image("dust", ui.Size { w: p.w.to_f32() / scale, h: p.h.to_f32() / scale }, p.image)
+        }
+    }
+}
+
+priv fn Dust.gather(mut d: Dust, mut sh: ui.Window, dark: bool) needs { ui.WindowHost, Letters } {
+    for p in d.puffs { sh.release_image(p.image) }
+    d.puffs.clear()
+    d.scale = sh.ui_scale() * (if sh.window_display() is .Some(screen) { screen.scale } else { 1.0 })
+    let scale = d.scale
+    let words: u64 = 0
+    for s in d.spots { if s.lands { words += 1 } }
+    for i in 0..d.spots.len() {
+        let s = d.spots[i]
+        let room = (if s.lands { 20.0 } else { 30.0 }) * scale
+        let x = (d.seen[i].x + s.x) * scale
+        let y = (d.seen[i].y + s.y) * scale
+        let (from_x, from_y) = (std.f32.floor(x - room), std.f32.floor(y - room))
+        let p = Puff {
+            lands: s.lands, start: s.turn.to_f32() * STAGGER, x: from_x, y: from_y
+            w: (s.w * scale + 2.0 * room).to_u64() + 2, h: (s.line * scale + 2.0 * room).to_u64() + 2
+            left: x - from_x, top: y - from_y, wide: s.w * scale, tall: s.line * scale
+        }
+        if !d.still {
+            let shape = Vec.filled<u8>(p.w * p.h, 0u8)
+            let font = std.bytes.of_str(if s.bold { "${d.fonts}/Onest-Medium.ttf" } else { "${d.fonts}/Onest-Regular.ttf" })
+            font.push(0u8)
+            let text = std.bytes.of_str(s.text)
+            let n = text.len()
+            let all = shape.len()
+            let _ = Letters.draw(font.view_of(), text.view_of(), n, s.size * scale, p.left, p.top, p.tall, mut shape.items.slice_mut(0, all), p.w)
+            let budget: u64 = if s.lands { if words == 1 { 540 } else if words < 4 { 365 } else { 285 } }
+                else { if words == 1 { 340 } else if words < 4 { 245 } else { 200 } }
+            p.scatter(shape, budget, scale, s.size, 1103 + i * 977, dark)
+        }
+        d.puffs.push(move p)
+    }
+}
+
+/// Picks grains from the letters, spread evenly over every stroke.
+priv fn Puff.scatter(mut p: Puff, shape: Vec<u8>, budget: u64, scale: f32, size: f32, seed: u64, dark: bool) {
+    let rand = Rand { state: seed }
+    let from: Vec<u64> = []
+    for i in 0..shape.len() { if shape[i] >= 58u8 { from.push(i) } }
+    let n = from.len()
+    for i in 0..n {
+        let j = i + rand.below(n - i)
+        let one = from[i]
+        from[i] = from[j]
+        from[j] = one
+    }
+    let cell = 1.35 * scale
+    let across = (p.w.to_f32() / cell).to_u64() + 1
+    let taken = Vec.filled<bool>(across * ((p.h.to_f32() / cell).to_u64() + 1), false)
+    let grow = clamp(size / 20.0, 0.74, 1.12) * scale
+    // Once with a grain per cell at most, then again if there's room for more.
+    for pass in 0u64..2u64 {
+        for i in from {
+            if p.grains.len() >= budget { return }
+            let (px, py) = (i % p.w, i / p.w)
+            let c = (py.to_f32() / cell).to_u64() * across + (px.to_f32() / cell).to_u64()
+            if taken[c] != (pass == 1) { continue }
+            taken[c] = true
+            let (x, y) = (px.to_f32() + 0.5, py.to_f32() + 0.5)
+            let u = clamp((x - p.left) / p.wide, 0.0, 1.0)
+            let v = clamp((y - p.top) / p.tall, 0.0, 1.0)
+            let (a, b, c2) = (rand.next(), rand.next(), rand.next())
+            // Neighbours move together, like powder rather than sparks.
+            let flock = 0.5 + 0.5 * std.f32.sin(x / scale * 0.31 + seed.to_f32()) * std.f32.cos(y / scale * 0.27 + x / scale * 0.09)
+            let mist = rand.next() < 0.2
+            let least: f32 = if p.lands { 0.74 } else { 0.72 }
+            let r = grow * (if mist { 1.46 + 0.65 * rand.next() } else { least + 0.70 * rand.next() * rand.next() })
+            let solid = shape[i].to_f32() / 255.0
+            let alpha = if mist { 0.22 + 0.16 * solid } else { (0.58 + 0.34 * solid) * (0.76 + 0.24 * rand.next()) }
+            let g = Grain {
+                x, y, dx: 0.0, dy: 0.0, r, alpha, dye: dye(clamp(u * 0.84 + v * 0.16 + (flock - 0.5) * 0.16, 0.0, 1.0), dark), mist
+                start: 0.0, life: 0.0, swirl: c2
+            }
+            if p.lands {
+                g.dx = ((flock - 0.5) * 16.0 + (a - 0.5) * 6.0) * scale
+                g.dy = (0.0 - 6.5 - flock * 7.5 - b * 3.5) * scale
+                g.start = 0.024 + u * SWEEP + (flock - 0.5) * 0.014
+                g.life = SETTLE + (b - 0.5) * 0.036
+            } else {
+                g.dx = ((flock - 0.35) * 14.0 + (a - 0.5) * 8.0) * scale
+                g.dy = (0.0 - 7.0 - flock * 9.0 - b * 4.0) * scale
+                g.start = std.num.max<f32>(0.0, u * 0.11 + (flock - 0.5) * 0.012)
+                g.life = LIFT - 0.05 + b * 0.1
+            }
+            p.grains.push(g)
+        }
+    }
+}
+
+priv fn Puff.length(p: Puff, still: bool) -> f32 {
+    if still { CALM } else if p.lands { 0.024 + SETTLE + SWEEP + REVEAL + 0.03 } else { LIFT + 0.17 }
+}
+
+priv fn Puff.paint(mut p: Puff, at: f32, t: f32, still: bool, ink: Rgb, paper: Rgb, dark: bool) {
+    let all = p.w * p.h * 4
+    if p.light.is_empty() {
+        p.light = Vec.filled<f32>(all, 0.0)
+        p.pixels = Vec.filled<u8>(all, 0u8)
+    }
+    for i in 0..all { p.light[i] = 0.0 }
+    if still { p.tint(at, dark) } else {
+        if p.lands { p.cover(at, paper) }
+        p.fly(at, t, ink)
+    }
+    for i in 0..(p.w * p.h) {
+        let q = i * 4
+        let a = p.light[q + 3]
+        for c in 0u64..3u64 { p.pixels[q + c] = if a > 0.0 { (clamp(p.light[q + c] / a, 0.0, 1.0) * 255.0 + 0.5).to_u8() } else { 0u8 } }
+        p.pixels[q + 3] = (clamp(a, 0.0, 1.0) * 255.0 + 0.5).to_u8()
+    }
+}
+
+/// Hides the finished word until its dust has settled, then uncovers it left to right.
+priv fn Puff.cover(mut p: Puff, at: f32, paper: Rgb) {
+    let first = (p.left - 1.5).to_u64()
+    let last = std.num.min<u64>(p.w, (p.left + p.wide + 1.5).to_u64())
+    let bottom = std.num.min<u64>(p.h, (p.top + p.tall).to_u64())
+    for x in first..last {
+        let u = clamp((x.to_f32() - p.left) / p.wide, 0.0, 1.0)
+        let a = 1.0 - ease((at - 0.004 - SETTLE - u * SWEEP) / REVEAL)
+        if a <= 0.0 { continue }
+        for y in p.top.to_u64()..bottom { p.lay(x, y, paper, a) }
+    }
+}
+
+priv fn Puff.fly(mut p: Puff, at: f32, t: f32, ink: Rgb) {
+    for i in 0..p.grains.len() {
+        let g = p.grains[i]
+        let since = at - g.start
+        if since <= 0.0 { continue }
+        let s = clamp(since / g.life, 0.0, 1.0)
+        // Slow curls in the air, the same for grains that are close together.
+        let curl_x = std.f32.sin(g.y * 0.07 + t * 1.9 + g.swirl) * 0.6 + std.f32.sin(g.x * 0.05 - t * 1.3) * 0.4
+        let curl_y = std.f32.cos(g.x * 0.06 + t * 1.7 + g.swirl) * 0.6 + std.f32.sin(g.y * 0.09 + t) * 0.4
+        let x = g.x
+        let y = g.y
+        let a = g.alpha
+        let r = g.r
+        let inked: f32 = 0.0
+        if p.lands {
+            let back = 1.0 - s
+            let far = back * back * back * back
+            x += g.dx * far + curl_x * 7.5 * far
+            y += g.dy * far + curl_y * 6.0 * far
+            // Gone just as the letters underneath come through.
+            let gone = ease((since - g.life) / REVEAL)
+            a *= clamp(s / 0.14, 0.0, 1.0) * (1.0 - gone)
+            if g.mist { a *= 1.0 - ease((s - 0.52) / 0.42) }
+            r *= (1.0 + 0.1 * far) * (if g.mist { 1.82 } else { 1.42 })
+            inked = ease((s - 0.42) / 0.5)
+        } else {
+            if s >= 1.0 { continue }
+            let out = 1.0 - (1.0 - s) * (1.0 - s) * (1.0 - s)
+            x += g.dx * out + curl_x * 10.0 * s * s
+            y += g.dy * out + curl_y * 9.0 * s * s
+            a *= clamp(s / 0.08, 0.0, 1.0) * (1.0 - ease((s - 0.44) / 0.56))
+            r *= (1.0 - 0.12 * s) * (if g.mist { 1.95 } else { 1.52 })
+            inked = (1.0 - ease(s / 0.24)) * 0.72
+        }
+        if a > 0.01 { p.dot(x, y, r, blend(g.dye, ink, inked), a) }
+    }
+}
+
+/// One soft, matte grain.
+priv fn Puff.dot(mut p: Puff, x: f32, y: f32, r: f32, c: Rgb, a: f32) {
+    let edge = r + 0.5
+    let (x0, y0) = (std.num.max<f32>(0.0, x - edge), std.num.max<f32>(0.0, y - edge))
+    let x1 = std.num.min<f32>(p.w.to_f32() - 1.0, x + edge)
+    let y1 = std.num.min<f32>(p.h.to_f32() - 1.0, y + edge)
+    if x1 <= x0 || y1 <= y0 { return }
+    for py in y0.to_u64()..(y1.to_u64() + 1) {
+        for px in x0.to_u64()..(x1.to_u64() + 1) {
+            let (dx, dy) = (px.to_f32() + 0.5 - x, py.to_f32() + 0.5 - y)
+            let d = std.f32.sqrt(dx * dx + dy * dy) / edge
+            if d < 1.0 { p.lay(px, py, c, a * (1.0 - ease((d - 0.12) / 0.88))) }
+        }
+    }
+}
+
+/// With reduced motion, silk colours come and go over the word.
+priv fn Puff.tint(mut p: Puff, at: f32, dark: bool) {
+    if at <= 0.0 || at >= CALM { return }
+    let strength = std.f32.sin(at / CALM * 3.1415927) * (if dark { 0.14 } else { 0.12 })
+    let pad = p.tall * 0.2
+    for x in 0..p.w {
+        let from = x.to_f32() - p.left + pad
+        let u = from / (p.wide + 2.0 * pad)
+        if u <= 0.0 || u >= 1.0 { continue }
+        let a = strength * ease(u / 0.14) * ease((1.0 - u) / 0.14)
+        for y in p.top.to_u64()..std.num.min<u64>(p.h, (p.top + p.tall).to_u64()) { p.lay(x, y, dye(u, dark), a) }
+    }
+}
+
+priv fn Puff.lay(mut p: Puff, x: u64, y: u64, c: Rgb, a: f32) {
+    let q = (y * p.w + x) * 4
+    let keep = 1.0 - a
+    p.light[q] = p.light[q] * keep + c.r * a
+    p.light[q + 1] = p.light[q + 1] * keep + c.g * a
+    p.light[q + 2] = p.light[q + 2] * keep + c.b * a
+    p.light[q + 3] = p.light[q + 3] * keep + a
+}
+
+const ON_DARK: [Rgb; 4] = [Rgb { r: 0.361, g: 0.910, b: 1.0 }, Rgb { r: 0.537, g: 0.678, b: 1.0 }, Rgb { r: 0.886, g: 0.510, b: 1.0 }, Rgb { r: 1.0, g: 0.561, b: 0.439 }]
+const ON_LIGHT: [Rgb; 4] = [Rgb { r: 0.0, g: 0.455, b: 0.722 }, Rgb { r: 0.196, g: 0.314, b: 0.839 }, Rgb { r: 0.627, g: 0.110, b: 0.690 }, Rgb { r: 0.859, g: 0.271, b: 0.118 }]
+
+/// Silk colours across a word, blue to orange.
+priv fn dye(u: f32, dark: bool) -> Rgb {
+    let at = u * 3.0
+    let i = std.num.min<u64>(2, at.to_u64())
+    let part = at - i.to_f32()
+    if dark { blend(ON_DARK[i], ON_DARK[i + 1], part) } else { blend(ON_LIGHT[i], ON_LIGHT[i + 1], part) }
+}
+
+priv fn blend(a: Rgb, b: Rgb, t: f32) -> Rgb { Rgb { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t } }
+/// The toolkit keeps colours as linear light, but pictures are ordinary sRGB.
+priv fn rgb(c: ui.Color) -> Rgb { Rgb { r: encoded(c.r), g: encoded(c.g), b: encoded(c.b) } }
+priv fn encoded(v: f32) -> f32 { if v <= 0.0031308 { v * 12.92 } else { 1.055 * std.f32.pow(v, 1.0 / 2.4) - 0.055 } }
+priv fn clamp(x: f32, lo: f32, hi: f32) -> f32 { std.num.min<f32>(hi, std.num.max<f32>(lo, x)) }
+priv fn ease(x: f32) -> f32 {
+    let t = clamp(x, 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+struct Rand { state: u64 }
+priv fn Rand.next(mut r: Rand) -> f32 {
+    r.state = (r.state * 48271) % 2147483647
+    r.state.to_f32() / 2147483647.0
+}
+priv fn Rand.below(mut r: Rand, n: u64) -> u64 { std.num.min<u64>(n - 1, (r.next() * n.to_f32()).to_u64()) }
+
+/// A word in some text, by its bytes.
+@derive(Copy, Eq, Show)
+pub struct Found { start: u64, end: u64 }
+
+/// The words of `text` without the punctuation around them.
+pub fn split(text: str) -> Vec<Found> {
+    let out: Vec<Found> = []
+    let start: u64 = 0
+    for i in 0..(text.len() + 1) {
+        if i < text.len() && text.byte(i) != ' ' && text.byte(i) != '\n' { continue }
+        let (from, to) = (start, i)
+        while from < to && mark(text.byte(from)) { from += 1 }
+        while to > from && mark(text.byte(to - 1)) { to -= 1 }
+        if to > from { out.push(Found { start: from, end: to }) }
+        start = i + 1
+    }
+    out
+}
+
+priv fn mark(b: u8) -> bool { b < 128u8 && !(b >= '0' && b <= '9') && !(b >= 'A' && b <= 'Z') && !(b >= 'a' && b <= 'z') }
+
+/// A capital at the start is only tidying up. Anywhere else it's a correction.
+priv fn same(a: str, b: str) -> bool {
+    a == b || (a.len() == b.len() && std.text.lower(a) == std.text.lower(b) && a.is_char_boundary(1) && a[1..a.len()] == b[1..b.len()])
+}
+
+/// The words in `text` that took the place of something else you were `heard` to
+/// say. Words that are only new came after the last live ones.
+pub fn corrected(heard: str, text: str) -> Vec<Found> {
+    let old = split(heard)
+    let new = split(text)
+    let (n, m) = (old.len(), new.len())
+    let out: Vec<Found> = []
+    // Nobody can follow a word in more than this.
+    if n == 0 || n > 400 || m > 400 { return out }
+    // How many words the two have in common from here on.
+    let common = Vec.filled<u32>((n + 1) * (m + 1), 0u32)
+    let i = n
+    while i > 0 {
+        i -= 1
+        let j = m
+        while j > 0 {
+            j -= 1
+            common[i * (m + 1) + j] = if same(heard[old[i].start..old[i].end], text[new[j].start..new[j].end]) { common[(i + 1) * (m + 1) + j + 1] + 1 }
+                else { std.num.max<u32>(common[(i + 1) * (m + 1) + j], common[i * (m + 1) + j + 1]) }
+        }
+    }
+    let j: u64 = 0
+    i = 0
+    // Where the current run of changes began, in both.
+    let (was, now) = (0u64, 0u64)
+    while true {
+        let match_here = i < n && j < m && same(heard[old[i].start..old[i].end], text[new[j].start..new[j].end])
+        let done = i == n && j == m
+        if match_here || done {
+            let some = std.num.min<u64>(j - now, i - was)
+            for k in now..(now + some) { if out.len() < MOST { out.push(new[k]) } }
+            if done { break }
+            i += 1
+            j += 1
+            was = i
+            now = j
+        } else if j == m || (i < n && common[(i + 1) * (m + 1) + j] >= common[i * (m + 1) + j + 1]) { i += 1 } else { j += 1 }
+    }
+    out
+}

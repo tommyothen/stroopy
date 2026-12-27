@@ -14,6 +14,7 @@ enum Msg {
     Typed { change: ui.FieldChange }
     Add
     Replay
+    ShowDust
     Noise(u64)
     Fresh
     Focus(ui.Id)
@@ -24,6 +25,14 @@ enum Msg {
     Delete(u64)
     Undo
     Talk(bool)
+}
+
+/// Dictated text that has just gone into a note.
+struct Landed {
+    i: u64, at: u64, len: u64
+    words: Vec<window.dust.Found>
+    /// The lettering its dust was made for. A new note changes when it gets a title.
+    face: u8 = 0
 }
 
 struct App {
@@ -52,6 +61,11 @@ struct App {
     silk: ui.ImageId = ui.ImageId.none()
     background: ui.ImageId = ui.ImageId.none()
     demo: window.demo.Demo
+    dust: window.dust.Dust = window.dust.Dust {}
+    /// The last live words, to tell which ones were put right.
+    heard: str = ""
+    landed: Option<Landed> = .None
+    show_dust: bool = false
     replay: bool = false
     noise: u64 = 0
     outbox: Vec<Change> = []
@@ -114,12 +128,22 @@ fn App.input(mut s: App, i: u64, move e: ui.InputEvent) {
             s.dragging = false
         }
         .Composing { text, caret } => {
+            if !text.is_empty() && s.state != "idle" { s.heard = text.clone() }
             s.notes[i].marked = move text
             s.notes[i].cursor = caret
             s.notes[i].width = 0.0
             s.reveal = true
         }
-        .Text { text } => { changed = s.notes[i].put(move text) }
+        .Text { text } => {
+            // A single letter is you typing.
+            if text.len() > 1 && !s.heard.is_empty() {
+                let words = window.dust.corrected(s.heard, text)
+                let wanted = s.settings is .Some(now) && now.dust
+                if wanted && !words.is_empty() { s.landed = .Some(Landed { i, at: s.notes[i].start(), len: text.len(), words }) }
+                s.heard = ""
+            }
+            changed = s.notes[i].put(move text)
+        }
         .Key { key, .. } => {
             if (e.mods.cmd || e.mods.ctrl) && key is .Char { ch } && ch < 128 {
                 let c = std.text.ascii_lower(ch.to_u8())
@@ -137,7 +161,22 @@ fn App.input(mut s: App, i: u64, move e: ui.InputEvent) {
     if changed { s.changed(i) }
 }
 
+/// Whether it's you doing something, which any dust makes way for.
+fn Msg.disturbs(m: Msg) -> bool {
+    match m {
+        .Focus(_) => false
+        .Edit { event, .. } => match event.kind {
+            .Down { .. } | .Key { .. } => true
+            .Text { .. } => true
+            .Composing { text, .. } => !text.is_empty()
+            _ => false
+        }
+        _ => true
+    }
+}
+
 fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if msg.disturbs() { s.dust.stop() }
     match move msg {
         .Open { page } => {
             s.page = page
@@ -145,6 +184,7 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.focus = page == Page.Notes
         }
         .Replay => { s.replay = true }
+        .ShowDust => { s.show_dust = true }
         .Noise(i) => { s.noise = i }
         .Set { change, to, on } => {
             if change == "speech" && to.is_empty() { return cmds }
@@ -201,23 +241,24 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     cmds
 }
 
-pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost } { run() } }
+pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost, window.dust.Letters } { run() } }
 
 /// A missing bundle leaves the host’s system font in place.
-priv fn fonts(mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs } {
+priv fn fonts(mut sh: ui.Window, mut app: App) needs { ui.WindowHost, std.sys.Fs } {
     let exe = std.sys.Fs.read_link("/proc/self/exe") catch { std.sys.IoError { .. } => return }
     let dir = std.path.parent(exe) catch { NotFound {} => return }
+    app.dust.fonts = dir.clone()
     let _ = sh.font(REG, "$dir/Onest-Regular.ttf", 0)
     let _ = sh.font(BOLD, "$dir/Onest-Medium.ttf", 1)
 }
 
-fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
+fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost, window.dust.Letters } {
     let sh = ui.Window.open(900.0, 640.0, "Murmur", .Dark, .Standard { min_w_pt: 480.0, min_h_pt: 360.0 })
     if !sh.is_open() { return 2u8 }
     defer sh.close()
-    fonts(mut sh)
     let scale = std.num.max<f32>(1.0, sh.ui_scale())
     let app = App { demo: window.demo.Demo.new(scale) }
+    fonts(mut sh, mut app)
     app.mark = mark(mut sh, scale)
     app.silk = thread(mut sh)
     let scene = ui.Scene.open<Msg>(2048, 900.0, 640.0)
@@ -232,7 +273,7 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
     while open && !scene.quit {
         for i in 0u64..32u64 { ev[i].kind = 0u32 }
         let busy = !(scene.pending is ui.engine.FrameKind.Idle) || scene.eph.scroll_busy(scene.now_ns)
-            || (app.demo.running && app.page == Page.Recorder)
+            || (app.demo.running && app.page == Page.Recorder) || app.dust.active()
         open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
             sh.poll_inputs_with(if busy { 16u64 } else { 60000u64 }, mut into, mut scene, mut app, text, draw, on)
@@ -266,6 +307,7 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
         }
         if dark != app.dark || app.background == ui.ImageId.none() {
             dark = app.dark
+            app.dust.stop()
             let _ = sh.set_theme(if dark { .Dark } else { .Light })
             app.background = sky(mut sh, app.background, dark)
         }
@@ -287,6 +329,23 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
             sh.encode(scene, kind)
             // The poll timeout above already drives the finite recorder preview.
             let _ = sh.present(mut scene, kind, false)
+        }
+        if app.landed is .Some(landed) {
+            let face = app.notes[landed.i].face
+            if face != landed.face && app.page == Page.Notes {
+                let spots = echoes(app, landed, sh, scene)
+                app.landed = .Some(Landed { face, ..landed.clone() })
+                app.dust.play(spots)
+            } else if !app.dust.fresh(t) { app.landed = .None }
+        }
+        if app.show_dust {
+            app.show_dust = false
+            app.dust.play(sample(scene))
+        }
+        if app.dust.active() {
+            let p = palette(app.dark)
+            app.dust.step(mut sh, scene, t, p.text, p.paper, app.dark)
+            scene.invalidate()
         }
     }
     0u8

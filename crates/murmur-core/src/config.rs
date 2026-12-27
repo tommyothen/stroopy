@@ -19,6 +19,7 @@ pub struct Config {
     /// again when you next talk. 0 keeps them loaded.
     pub unload_after_secs: u64,
     pub recorder: RecorderConfig,
+    pub notes: NotesConfig,
     /// The recorder window. Dictation works without it.
     pub window: PathBuf,
     /// The window `murmur settings` opens.
@@ -39,6 +40,7 @@ impl Default for Config {
             max_recording_secs: 600,
             unload_after_secs: 300,
             recorder: RecorderConfig::default(),
+            notes: NotesConfig::default(),
             window: "murmur-window".into(),
             settings: "murmur-settings".into(),
             llama_server: "llama-server".into(),
@@ -157,6 +159,20 @@ pub enum Position {
     Bottom,
     BottomLeft,
     BottomRight,
+}
+
+/// The notes window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotesConfig {
+    /// Corrected words settle out of silk dust. Only for show.
+    pub dust: bool,
+}
+
+impl Default for NotesConfig {
+    fn default() -> Self {
+        Self { dust: true }
+    }
 }
 
 /// Names and jargon to spell properly.

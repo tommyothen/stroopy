@@ -10,9 +10,9 @@ test "a split notebook, composition over a selection and two commits" {
     input.push_str("{\"kind\":\"notes\",\"notes\":[{\"id\":9,\"title\":\"Walk\",")
     assert !read_lines(mut input, 0, mut app)
     let from = input.view_of().len
-    input.push_str("\"when\":\"09:00\",\"text\":\"By the sea\"}]}\n{\"kind\":\"theme\",\"dark\":false}\n")
+    input.push_str("\"when\":\"09:00\",\"text\":\"By the sea\"}]}\n{\"kind\":\"theme\",\"dark\":false,\"still\":true}\n")
     assert read_lines(mut input, from, mut app)
-    assert !app.dark && app.active == 1
+    assert !app.dark && app.dust.still && app.active == 1
     app.notes[0].sel = ui.doc.Selection { anchor: 6, caret: 3 }
     app.input(0, event(.Composing { text: "a", caret: 1 }))
     assert app.notes[0].display() == "By a sea"

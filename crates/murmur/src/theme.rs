@@ -1,4 +1,5 @@
-//! Whether the desktop is light or dark, and when that changes.
+//! Whether the desktop is light or dark or asks for less motion, and when that
+//! changes.
 
 use std::process::Stdio;
 use tokio::{
@@ -15,8 +16,10 @@ const DESKTOP: [&str; 5] = [
 ];
 
 pub struct Theme {
-    /// As it was at the start. Dark if the desktop doesn't say.
+    /// Dark if the desktop doesn't say.
     pub dark: bool,
+    /// Animations are switched off.
+    pub still: bool,
     changes: Option<(Child, Lines<BufReader<ChildStdout>>)>,
 }
 
@@ -41,31 +44,48 @@ impl Theme {
             let lines = BufReader::new(child.stdout.take()?).lines();
             Some((child, lines))
         });
-        let now = Command::new("gdbus")
-            .arg("call")
-            .args(DESKTOP)
-            .args(["--method", "org.freedesktop.portal.Settings.ReadOne"])
-            .args(["org.freedesktop.appearance", "color-scheme"])
-            .stderr(Stdio::null())
-            .output()
-            .await;
-        let now = now.map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+        let (dark, animations) = tokio::join!(
+            read("org.freedesktop.appearance", "color-scheme"),
+            read("org.gnome.desktop.interface", "enable-animations")
+        );
         Self {
-            dark: now.ok().and_then(|now| is_dark(&now)).unwrap_or(true),
+            dark: is_dark(&dark).unwrap_or(true),
+            still: animations.contains("<false>"),
             changes,
         }
     }
 
     /// None once there is nothing left to listen to.
-    pub async fn changed(&mut self) -> Option<bool> {
+    pub async fn changed(&mut self) -> Option<()> {
         let (_, lines) = self.changes.as_mut()?;
         loop {
             let line = lines.next_line().await.ok()??;
             if line.contains("'org.freedesktop.appearance', 'color-scheme'") {
-                return is_dark(&line);
+                self.dark = is_dark(&line)?;
+                return Some(());
+            }
+            if line.contains("'org.gnome.desktop.interface', 'enable-animations'") {
+                self.still = line.contains("<false>");
+                return Some(());
             }
         }
     }
+}
+
+/// Empty if the desktop doesn't have that setting.
+async fn read(group: &str, name: &str) -> String {
+    let answer = Command::new("gdbus")
+        .arg("call")
+        .args(DESKTOP)
+        .args(["--method", "org.freedesktop.portal.Settings.ReadOne"])
+        .args([group, name])
+        .stderr(Stdio::null())
+        .output()
+        .await;
+    answer.map_or_else(
+        |_| String::new(),
+        |output| String::from_utf8_lossy(&output.stdout).into_owned(),
+    )
 }
 
 /// 1 is dark and 2 is light. 0 is no preference, which desktops show as light.

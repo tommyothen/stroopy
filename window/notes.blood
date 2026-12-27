@@ -35,6 +35,62 @@ fn prepare(mut s: App, mut scene: ui.Scene<Msg>, sh: ui.Window) needs { ui.Windo
     }
 }
 
+/// The words to turn to dust: the ones put right, and the nearest other place
+/// each one can be seen.
+fn echoes(s: App, landed: Landed, sh: ui.Window, scene: ui.Scene<Msg>) -> Vec<window.dust.Spot> needs { ui.WindowHost } {
+    let out: Vec<window.dust.Spot> = []
+    let .Some(box) = scene.rect_of(stream()) else { return out }
+    let n = s.notes[landed.i]
+    let text = n.doc.text()
+    for k in 0..landed.words.len() {
+        let word = landed.words[k]
+        let (from, to) = (landed.at + word.start, landed.at + word.end)
+        if to > text.len() { continue }
+        let .Some(spot) = n.spot(landed.i, from, to, box, sh, scene) else { continue }
+        let .Some(at) = scene.rect_of(spot.inside) else { continue }
+        let (x, y) = (at.x + spot.x, at.y + spot.y)
+        let nearest: Option<window.dust.Spot> = .None
+        let least: f32 = 0.0
+        for j in 0..s.notes.len() {
+            let other = s.notes[j]
+            if other.deleted { continue }
+            let .Some(there) = scene.rect_of(editor(j)) else { continue }
+            if there.y > box.y + box.h || there.y + there.h < box.y { continue }
+            let all = other.doc.text()
+            for w in window.dust.split(all) {
+                if all[w.start..w.end] != text[from..to] { continue }
+                if j == landed.i && w.start < landed.at + landed.len && w.end > landed.at { continue }
+                let .Some(same) = other.spot(j, w.start, w.end, box, sh, scene) else { continue }
+                let far = std.f32.abs(there.x + same.x - x) + std.f32.abs(there.y + same.y - y)
+                if nearest is .None || far < least {
+                    least = far
+                    nearest = .Some(window.dust.Spot { lands: false, turn: k, ..same })
+                }
+            }
+        }
+        out.push(window.dust.Spot { turn: k, ..spot })
+        if nearest is .Some(same) { out.push(same.clone()) }
+    }
+    out
+}
+
+/// Where a word is, or None if it's cut off or runs over a line.
+fn Note.spot(n: Note, i: u64, from: u64, to: u64, box: ui.Rect, sh: ui.Window, scene: ui.Scene<Msg>) -> Option<window.dust.Spot> needs { ui.WindowHost } {
+    let .Some(at) = scene.rect_of(editor(i)) else { return .None }
+    for row in 0..n.lines.len() {
+        let l = n.lines[row]
+        if l.start > from || l.end < to { continue }
+        let y = row.to_f32() * n.leading()
+        if at.y + y < box.y || at.y + y + n.leading() > box.y + box.h { return .None }
+        // The caret's places leave out kerning, which adds up along a line.
+        let bytes = std.bytes.of_str(n.doc.text())
+        let x = if from == l.start { 0.0 } else { sh.measure_bytes(bytes.view_range(l.start, from), n.size, n.face, []) }
+        let w = sh.measure_bytes(bytes.view_range(from, to), n.size, n.face, [])
+        return .Some(window.dust.Spot { inside: editor(i), text: n.doc.text()[from..to].clone(), x, y, w, line: n.leading(), size: n.size, bold: n.face == BOLD })
+    }
+    .None
+}
+
 fn Note.leading(n: Note) -> f32 { n.size * 1.46 }
 
 fn Note.point(mut n: Note, x: f32, y: f32, extend: bool) {

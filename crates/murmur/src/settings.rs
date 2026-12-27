@@ -41,6 +41,7 @@ enum News {
     Settings(Box<State>),
     Theme {
         dark: bool,
+        still: bool,
     },
     /// All of them, once.
     Notes {
@@ -66,6 +67,7 @@ struct State {
     place: Place,
     size: Size,
     position: Position,
+    dust: bool,
     learn: bool,
     words: Vec<Word>,
     /// The model for words on screen is there to be used.
@@ -103,6 +105,7 @@ enum Change {
     Place { to: Place },
     Size { to: Size },
     Position { to: Position },
+    Dust { on: bool },
     Learn { on: bool },
     Word { to: String, on: bool },
     Speech { to: String },
@@ -186,7 +189,7 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
         let state = state().inspect_err(complain).ok()?;
         Some(News::Settings(Box::new(state)))
     };
-    tell(&mut to_window, News::Theme { dark: theme.dark }).await;
+    tell(&mut to_window, look(&theme)).await;
     if let Some(news) = settings(&mine, speed) {
         tell(&mut to_window, news).await;
     }
@@ -234,7 +237,7 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
                 }
             }
             Some(ok) = saves.recv() => Some(News::Saved { ok }),
-            Some(dark) = theme.changed() => Some(News::Theme { dark }),
+            Some(()) = theme.changed() => Some(look(&theme)),
             event = hear(&mut daemon) => match event {
                 Some(Event::Speed { speech_ms, cleanup_ms }) => {
                     speed = (speech_ms, cleanup_ms);
@@ -272,6 +275,13 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
     };
     let _ = timeout(Duration::from_secs(2), last).await;
     Ok(())
+}
+
+fn look(theme: &Theme) -> News {
+    News::Theme {
+        dark: theme.dark,
+        still: theme.still,
+    }
 }
 
 fn complain(error: &anyhow::Error) {
@@ -350,6 +360,7 @@ fn state(cfg: &Config, learned: &Learned, mine: &[String], speed: (u64, u64)) ->
         place: cfg.recorder.place,
         size: cfg.recorder.size,
         position: cfg.recorder.position,
+        dust: cfg.notes.dust,
         learn: cfg.vocabulary.learn,
         words: words(&cfg.vocabulary, learned, mine),
         can_look: cfg.screen.model.join("model.onnx").exists(),
@@ -480,6 +491,7 @@ fn edit(raw: &str, change: &Change) -> Result<String> {
         Change::Place { to } => set(&mut file, "recorder", "place", text(to)?)?,
         Change::Size { to } => set(&mut file, "recorder", "size", text(to)?)?,
         Change::Position { to } => set(&mut file, "recorder", "position", text(to)?)?,
+        Change::Dust { on } => set(&mut file, "notes", "dust", *on)?,
         Change::Learn { on } => set(&mut file, "vocabulary", "learn", *on)?,
         Change::Cleanup { on } => set(&mut file, "cleanup", "enabled", *on)?,
         Change::Look { on } => set(&mut file, "screen", "enabled", *on)?,

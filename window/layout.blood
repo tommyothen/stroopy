@@ -96,6 +96,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                 notes(s, mut v, p)
             }
         }
+        s.dust.draw(mut v)
     }
 }
 

@@ -179,6 +179,9 @@ setting, including binary paths and the socket path.
 place = "cursor"    # or "window", to always use the recorder window
 size = "small"      # "medium", "large"
 position = "bottom" # "top", "top-left", "top-right", "bottom-left", "bottom-right"
+
+[notes]
+dust = true         # corrected words settle out of silk dust, only for show
 ```
 
 ## Your words
@@ -260,6 +263,10 @@ Only what you write in Notes is kept. What you dictate into other apps never
 goes there. Each note is a file in `~/.local/share/murmur/notes` that only your
 user can read, saved as you write. A crash or a full disk can't leave half a note
 behind, and the window says so if it can't save.
+
+When Custard corrects a word you dictate here, it settles out of silk dust. It's
+only for show. Typing or clicking clears it, it stays still if your desktop has
+animations off, and you can switch it off on the Recorder page.
 
 Titles are the first few words of the note, without a leading "um" or "okay".
 Rename one and it stays as you left it.

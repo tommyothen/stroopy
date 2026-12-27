@@ -8,7 +8,7 @@ struct Word { text: str, mine: bool, on: bool }
 struct Model { name: str, file: str, on: bool }
 @derive(std.Json)
 struct Settings {
-    name: str, place: str, size: str, position: str, learn: bool, words: Vec<Word>, can_look: bool, look: bool
+    name: str, place: str, size: str, position: str, dust: bool, learn: bool, words: Vec<Word>, can_look: bool, look: bool
     speech: Vec<Model>, cleanup: Model, can_spot: bool, spot: bool, write: str, speech_ms: u64, cleanup_ms: u64
 }
 
@@ -23,7 +23,7 @@ struct Notebook { notes: Vec<SavedNote> }
 @derive(std.Json)
 struct Label { id: u64, title: str, when: str }
 @derive(std.Json, Copy)
-struct Theme { dark: bool }
+struct Theme { dark: bool, still: bool }
 @derive(std.Json, Copy)
 struct Saved { ok: bool }
 @derive(std.Json)
@@ -44,7 +44,11 @@ fn receive(mut s: App, line: [u8]) -> bool fails { std.json.Bad } {
             s.settings = .Some(move new)
             s.settings_changed = true
         }
-        "theme" => { s.dark = std.json.decode_bytes<Theme>(line)?.dark }
+        "theme" => {
+            let theme = std.json.decode_bytes<Theme>(line)?
+            s.dark = theme.dark
+            s.dust.still = theme.still
+        }
         "notes" => {
             let book = std.json.decode_bytes<Notebook>(line)?
             // Indices stay stable through edits, deletion and undo.

@@ -220,7 +220,7 @@ fn recorder(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32, 
     let size = clamp(width * 0.012, 15.0, 22.0)
     let head = label(mut v, size, REG, if s.dark { p.quiet } else { p.text })
     let lines: f32 = if small { if split { 3.0 } else { 2.0 } } else if split { 2.0 } else { 1.0 }
-    let high = std.num.max<f32>(200.0, free - lines * (size * 2.0 + 64.0) - 60.0)
+    let high = std.num.max<f32>(200.0, free - lines * (size * 2.0 + 64.0) - 60.0 - size * 1.0 - sample_size(v.width()) * 2.92 - (if small { 230.0 } else { 186.0 }))
     s.demo.draw(mut v, width, high, p.text, REG)
     rule(mut v, p)
     v.spacer("gap", .Fill, .Fixed(18.0))
@@ -262,4 +262,55 @@ fn recorder(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32, 
     v.spacer("push", .Fill, .Fixed(1.0))
     button(mut v, "replay", "Replay", size, 12.0, p.text, ui.Color.clear(), p, .Replay)
     v.end(move group)
+    v.spacer("before-dust", .Fill, .Fixed(18.0))
+    dust(s, now, mut v, p, width, size)
+}
+
+const SAMPLE: str = "Quillbase"
+
+fn sample_size(w: f32) -> f32 { clamp(w * 0.02, 20.0, 32.0) }
+
+/// The real thing, on a made-up note.
+fn sample(scene: ui.Scene<Msg>) -> Vec<window.dust.Spot> {
+    let out: Vec<window.dust.Spot> = []
+    let at = ui.key("root").child("app").child("recorder").child("content").child("dust").child("sample")
+    for lands in [true, false] {
+        let word = at.child(if lands { "after" } else { "before" }).child("word")
+        let .Some(r) = scene.rect_of(word) else { continue }
+        out.push(window.dust.Spot { inside: word, text: SAMPLE.clone(), x: 0.0, y: 0.0, w: r.w, line: r.h, size: r.h / 1.46, lands })
+    }
+    out
+}
+
+fn sentence(mut v: ui.View<Msg>, key: str, first: str, last: str, size: f32, color: ui.Color) {
+    let font = ui.Font.sized(size, REG)
+    let style = label(mut v, size, REG, color)
+    v.row(key, ui.Box { w: .Hug }) { v =>
+        v.text_box("first", first, .Fixed(v.measure_text(first, font)), .Fixed(size * 1.46), style)
+        v.text_box("word", SAMPLE, .Fixed(v.measure_text(SAMPLE, font)), .Fixed(size * 1.46), style)
+        v.text_box("last", last, .Fixed(v.measure_text(last, font) + 2.0), .Fixed(size * 1.46), style)
+    }
+}
+
+fn dust(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32, size: f32) {
+    let small = width < 735.0
+    let big = sample_size(v.width())
+    v.col("dust", ui.Box { gap: 14.0 }) { v =>
+        rule(mut v, p)
+        v.row("head", ui.Box { align: .Center, gap: 12.0 }) { v =>
+            v.text("label", "Silk dust in Notes", label(mut v, size, REG, p.text))
+            toggle(mut v, "dust", now.dust, p)
+            v.spacer("push", .Fill, .Fixed(1.0))
+            button(mut v, "show", "Show me", size, 12.0, p.text, ui.Color.clear(), p, .ShowDust)
+        }
+        v.col("sample", ui.Box { style: panel(mut v, p), pad: ui.Insets.xy(22.0, 18.0), gap: 6.0 }) { v =>
+            sentence(mut v, "before", "Ask ", " for the invoice", big, p.text)
+            sentence(mut v, "after", "Ring ", " on Thursday", big, p.text)
+        }
+        let how = if s.dust.still { "Your system asks for less motion, so it’s a soft tint instead of dust." }
+            else { "A word ${now.name} corrects settles out of silk dust, and a little lifts off the same word nearby." }
+        let quiet = label(mut v, 15.0, REG, if s.dark { p.quiet } else { p.text })
+        v.text_box("how", how, .Fill, .Fixed(if small { 46.0 } else { 24.0 }), quiet)
+        v.text_box("only", "It’s cosmetic only and never changes what gets typed. For now it plays in Notes, not in other apps.", .Fill, .Fixed(if small { 46.0 } else { 24.0 }), quiet)
+    }
 }

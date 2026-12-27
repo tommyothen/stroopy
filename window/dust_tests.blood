@@ -1,0 +1,18 @@
+namespace window.dust
+
+fn words(heard: str, text: str) -> str {
+    let all: Vec<str> = []
+    for w in corrected(heard, text) { all.push(text[w.start..w.end].clone()) }
+    std.text.join(all, "|")
+}
+
+test "only words that were put right" {
+    assert words("open capture view dot swift and then", "Open CaptureView.swift and then") == "CaptureView.swift"
+    assert words("ring kwill base about it", "Ring Quillbase about it.") == "Quillbase"
+    assert words("open captureview", "Open CaptureView.") == "CaptureView"
+    // Tidying up, and words that came after the last live ones, aren't corrections.
+    assert words("um so buy the the paint", "Buy the paint.") == ""
+    assert words("buy the paint", "Buy the paint, then ring the shop.") == ""
+    assert words("", "Buy the paint.") == ""
+    assert words("a one b two c three d four e five f", "a 1 b 2 c 3 d 4 e 5 f") == "1|2|3|4"
+}
