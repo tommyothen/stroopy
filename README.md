@@ -230,6 +230,9 @@ Everything happens on your machine. When you start talking, `murmur-screen` take
 one picture of that window, reads it, and exits when your text is done. It never
 saves or logs the picture or what it read.
 
+Your desktop may say your screen is being shared for a moment. It's right: that's
+the picture.
+
 It needs Hyprland, `grim`, and `tesseract` with its English data. Its model is
 not published yet. If you have it, put `model.onnx` and `tokenizer.json` in
 `~/.local/share/murmur/models/screen-words`, then turn it on in `murmur settings`.
