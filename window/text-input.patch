@@ -1,0 +1,65 @@
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -169,4 +169,6 @@
+     struct zwp_text_input_manager_v3 *ti_mgr;
+     struct zwp_text_input_v3         *ti;
++    bool                              ti_entered;
++    UiImeCursor                       ti_cursor;
+     bool                              ti_pending_preedit;
+     bool                              ti_pending_commit;
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -897,9 +897,15 @@
+ 
+ static void ti_enter(void *d, struct zwp_text_input_v3 *ti, struct wl_surface *surf) {
+-    (void)d; (void)ti; (void)surf;
++    (void)ti; (void)surf;
++    LinuxShell *s = d;
++    s->ti_entered = true;
++    if (s->ti_cursor.active != 0u) (void)wayland_sync_ime_cursor(s, s->ti_cursor);
+ }
+ static void ti_leave(void *d, struct zwp_text_input_v3 *ti, struct wl_surface *surf) {
+-    (void)ti; (void)surf;
++    (void)surf;
+     LinuxShell *s = d;
++    s->ti_entered = false;
++    zwp_text_input_v3_disable(ti);
++    zwp_text_input_v3_commit(ti);
+     s->ti_pending_preedit = false;
+     s->ti_preedit_pend_len = 0u;
+@@ -1474,4 +1480,8 @@
+ UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor next) {
+     if (!s->ti) return 0u;
++    // An input method can arrive long after the window has focus, and anything
++    // said before it does is lost, so keep it for then.
++    s->ti_cursor = next;
++    if (!s->ti_entered) return 1u;
+     if (next.active != 0u) {
+         float ui_sc = ui_scale_of(s);
+--- a/pkg/ui/ui_ime.h
++++ b/pkg/ui/ui_ime.h
+@@ -9,5 +9,5 @@
+ 
+ #ifndef UI_IME_BUF_CAP
+-#define UI_IME_BUF_CAP 1024u
++#define UI_IME_BUF_CAP 4096u
+ #endif
+ #ifndef UI_IME_COMMIT_MAX
+--- a/pkg/ui/ui_host_abi.h
++++ b/pkg/ui/ui_host_abi.h
+@@ -138,5 +138,5 @@
+ // Per-window UTF-8 IME preedit/commit staging buffer capacity in bytes (matches pkg/ui/ui_ime.h).
+ #ifndef UI_IME_BUF_CAP
+-#define UI_IME_BUF_CAP        1024u
++#define UI_IME_BUF_CAP        4096u
+ #endif
+ 
+--- a/pkg/ui/field/host.blood
++++ b/pkg/ui/field/host.blood
+@@ -26,5 +26,5 @@
+     if host == 0 { return "" }
+     provide { Arena } {
+-        let out: [u8] = std.slice.new<u8>(1024, 0)
++        let out: [u8] = std.slice.new<u8>(4096, 0)
+         let n = if ev.kind == ui.engine.EV_COMMIT { ui.WindowHost.ime_commit(host, mut out) }
+             else if ev.kind == ui.engine.EV_PREEDIT && ev.mods > 0 { ui.WindowHost.ime_preedit(host, mut out) }
