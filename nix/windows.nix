@@ -51,7 +51,7 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     install -Dm755 target/release/stroopy-* -t "$out/bin"
     # The settings window looks for them next to itself.
-    install -Dm644 target/release/Onest-*.ttf -t "$out/bin"
+    install -Dm644 target/release/Onest-*.ttf target/release/logo.rgba -t "$out/bin"
     runHook postInstall
   '';
 }

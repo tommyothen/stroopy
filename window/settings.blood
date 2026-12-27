@@ -4,6 +4,8 @@ namespace window.settings
 const EV_INPUT: u32 = 4096u32
 const REG: u8 = 16
 const BOLD: u8 = 17
+const LOGO_W: u64 = 248
+const LOGO_H: u64 = 208
 
 @derive(Eq, Show, Copy)
 enum Page { Notes, Recorder, Words, Sounds, Models }
@@ -259,7 +261,7 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost, window.dust.Let
     let scale = std.num.max<f32>(1.0, sh.ui_scale())
     let app = App { demo: window.demo.Demo.new(scale) }
     fonts(mut sh, mut app)
-    app.mark = mark(mut sh, scale)
+    app.mark = mark(mut sh, app.dust.fonts, scale)
     app.silk = thread(mut sh)
     let scene = ui.Scene.open<Msg>(2048, 900.0, 640.0)
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
@@ -351,11 +353,34 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost, window.dust.Let
     0u8
 }
 
-fn mark(mut sh: ui.Window, scale: f32) -> ui.ImageId needs { ui.WindowHost } {
-    let (w, h) = ((84.0 * scale).to_u64(), (32.0 * scale).to_u64())
-    let silk = window.silk.Silk.bare(w, h)
-    let bands: [f32; 5] = [0.9, 0.85, 0.95, 0.85, 0.8]
-    silk.hear(bands[0u64..5u64])
-    for i in 0u64..64u64 { silk.draw(2.0 + i.to_f32() / 60.0, false, false) }
-    sh.replace_image(ui.ImageId.none(), silk.pixels.view_of(), silk.width(), silk.height())
+/// The logo, averaged down to about the size it's drawn, which the GPU alone would
+/// leave jagged. Made from assets/logo.svg with:
+/// rsvg-convert -w 248 -h 208 assets/logo.svg | magick png:- -depth 8 rgba:window/logo.rgba
+fn mark(mut sh: ui.Window, dir: str, scale: f32) -> ui.ImageId needs { ui.WindowHost, std.sys.Fs } {
+    let raw = std.sys.Fs.read("$dir/logo.rgba") catch { std.sys.IoError { .. } => return ui.ImageId.none() }
+    if raw.len() != LOGO_W * LOGO_H * 4 { return ui.ImageId.none() }
+    let h = std.num.min<u64>((44.0 * scale).to_u64(), LOGO_H)
+    let w = h * LOGO_W / LOGO_H
+    let out = std.buf.filled<u8>(w * h * 4, 0)
+    for y in 0..h {
+        for x in 0..w {
+            let sum: [f32; 4] = [0.0; 4]
+            let n: f32 = 0.0
+            for sy in y * LOGO_H / h..(y + 1) * LOGO_H / h {
+                for sx in x * LOGO_W / w..(x + 1) * LOGO_W / w {
+                    let k = (sy * LOGO_W + sx) * 4
+                    let a = raw[k + 3].to_f32()
+                    for c in 0u64..3u64 { sum[c] += raw[k + c].to_f32() * a }
+                    sum[3] += a
+                    n += 1.0
+                }
+            }
+            let k = (y * w + x) * 4
+            if sum[3] > 0.0 {
+                for c in 0u64..3u64 { out[k + c] = (sum[c] / sum[3] + 0.5).to_u8() }
+                out[k + 3] = (sum[3] / n + 0.5).to_u8()
+            }
+        }
+    }
+    sh.upload_image(out.view_of(), w, h)
 }
