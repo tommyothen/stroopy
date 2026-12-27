@@ -59,4 +59,6 @@ chmod +x "$work/cc"
 cd "$work/ws"
 export BLOOD_CC="$work/cc"
 "$blood" build window.main -o "$root/target/release/murmur-window"
+trap 'rm -f pkg/ui/linux/third_party/text-input-unstable-v3-client-protocol.h pkg/ui/linux/third_party/text-input-unstable-v3-protocol.c' EXIT
+sh "$here/text-input.sh" "$work/ws"
 "$blood" build window.settings.main -o "$root/target/release/murmur-settings"
