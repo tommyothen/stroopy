@@ -7,6 +7,7 @@
 use crate::{
     connect,
     notes::{Notes, Shown},
+    setup::{self, Setup},
     theme::Theme,
 };
 use anyhow::{ensure, Context, Result};
@@ -39,6 +40,8 @@ use toml_edit::{Array, DocumentMut, InlineTable, Item, Table};
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum News {
     Settings(Box<State>),
+    /// Only while something is missing.
+    Setup(setup::Shown),
     Theme {
         dark: bool,
         still: bool,
@@ -64,6 +67,8 @@ enum News {
 struct State {
     /// For the title bar.
     name: &'static str,
+    /// What you hold to talk. Empty if it isn't known.
+    key: String,
     place: Place,
     size: Size,
     position: Position,
@@ -102,23 +107,68 @@ struct Model {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "change", rename_all = "snake_case")]
 enum Change {
-    Place { to: Place },
-    Size { to: Size },
-    Position { to: Position },
-    Dust { on: bool },
-    Learn { on: bool },
-    Word { to: String, on: bool },
-    Speech { to: String },
-    Cleanup { on: bool },
-    Look { on: bool },
-    Spot { on: bool },
-    Write { to: SoundText },
-    Note { id: u64, to: String },
-    Title { id: u64, to: String },
-    Delete { id: u64 },
-    Restore { id: u64 },
-    Copy { to: String },
-    Talk { on: bool },
+    Place {
+        to: Place,
+    },
+    Size {
+        to: Size,
+    },
+    Position {
+        to: Position,
+    },
+    Dust {
+        on: bool,
+    },
+    Learn {
+        on: bool,
+    },
+    Word {
+        to: String,
+        on: bool,
+    },
+    Speech {
+        to: String,
+    },
+    Cleanup {
+        on: bool,
+    },
+    Look {
+        on: bool,
+    },
+    Spot {
+        on: bool,
+    },
+    Write {
+        to: SoundText,
+    },
+    Note {
+        id: u64,
+        to: String,
+    },
+    Title {
+        id: u64,
+        to: String,
+    },
+    Delete {
+        id: u64,
+    },
+    Restore {
+        id: u64,
+    },
+    Copy {
+        to: String,
+    },
+    Talk {
+        on: bool,
+    },
+    /// Fetch the models.
+    Fetch,
+    /// Give Stroopy a key.
+    Bind {
+        to: String,
+    },
+    /// Setup got as far as trying it out.
+    Ready,
 }
 
 pub async fn run() -> Result<()> {
@@ -182,16 +232,22 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
     // Your words, newest first. Ones switched off stay on show, so you can undo it.
     let mut mine = config::load()?.vocabulary.words;
     mine.reverse();
+    let (fetching, mut fetched) = mpsc::unbounded_channel();
+    let mut setup = Setup::check(&config::load()?).await;
 
     // Your notes stay open even if the config file has a mistake in it.
-    let settings = |mine: &[String], speed| {
+    let settings = |mine: &[String], speed, setup: &Setup| {
         let state = || anyhow::Ok(state(&config::load()?, &Learned::load()?, mine, speed));
-        let state = state().inspect_err(complain).ok()?;
+        let mut state = state().inspect_err(complain).ok()?;
+        state.key.clone_from(&setup.shown.key);
         Some(News::Settings(Box::new(state)))
     };
     tell(&mut to_window, look(&theme)).await;
-    if let Some(news) = settings(&mine, speed) {
+    if let Some(news) = settings(&mine, speed, &setup) {
         tell(&mut to_window, news).await;
+    }
+    if setup.needed() {
+        tell(&mut to_window, News::Setup(setup.shown.clone())).await;
     }
     tell(&mut to_window, News::Notes { notes: notes.all() }).await;
     loop {
@@ -218,6 +274,23 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
                             ask(&mut daemon, &command).await;
                             None
                         }
+                        Change::Fetch => {
+                            setup.fetch(fetching.clone());
+                            Some(News::Setup(setup.shown.clone()))
+                        }
+                        Change::Bind { to } => {
+                            setup.bind(&to).await;
+                            if let Some(news) = settings(&mine, speed, &setup) {
+                                tell(&mut to_window, news).await;
+                            }
+                            Some(News::Setup(setup.shown.clone()))
+                        }
+                        Change::Ready => {
+                            if daemon.is_none() {
+                                setup.start().await;
+                            }
+                            Some(News::Setup(setup.shown.clone()))
+                        }
                         change => {
                             if let Change::Word { to, on: true } = &change {
                                 if !mine.contains(to) {
@@ -231,17 +304,21 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
                             if matches!(change, Change::Speech { .. } | Change::Cleanup { .. }) {
                                 speed = (0, 0);
                             }
-                            settings(&mine, speed)
+                            settings(&mine, speed, &setup)
                         }
                     }
                 }
             }
             Some(ok) = saves.recv() => Some(News::Saved { ok }),
+            Some(now) = fetched.recv() => {
+                setup.progress(now);
+                Some(News::Setup(setup.shown.clone()))
+            }
             Some(()) = theme.changed() => Some(look(&theme)),
             event = hear(&mut daemon) => match event {
                 Some(Event::Speed { speech_ms, cleanup_ms }) => {
                     speed = (speech_ms, cleanup_ms);
-                    settings(&mine, speed)
+                    settings(&mine, speed, &setup)
                 }
                 Some(Event::Levels { bands }) => Some(News::Levels { bands }),
                 Some(Event::Recording { .. }) => Some(News::State { now: "recording" }),
@@ -357,6 +434,7 @@ async fn copy(text: &str) {
 fn state(cfg: &Config, learned: &Learned, mine: &[String], speed: (u64, u64)) -> State {
     State {
         name: NAME,
+        key: String::new(),
         place: cfg.recorder.place,
         size: cfg.recorder.size,
         position: cfg.recorder.position,
@@ -472,11 +550,16 @@ fn edit_file(change: &Change) -> Result<()> {
     };
     let edited = edit(&raw, change)?;
     config::parse(&edited)?;
+    replace(&path, &edited)
+}
+
+/// Swaps the whole file at once, so a crash can't leave half of it.
+pub fn replace(path: &Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let temporary = path.with_extension("tmp");
-    std::fs::write(&temporary, edited)?;
+    std::fs::write(&temporary, text)?;
     if let Ok(old) = path.metadata() {
         std::fs::set_permissions(&temporary, old.permissions())?;
     }
@@ -512,7 +595,10 @@ fn edit(raw: &str, change: &Change) -> Result<String> {
         | Change::Delete { .. }
         | Change::Restore { .. }
         | Change::Copy { .. }
-        | Change::Talk { .. } => {}
+        | Change::Talk { .. }
+        | Change::Fetch
+        | Change::Bind { .. }
+        | Change::Ready => {}
         Change::Word { to, on } => {
             let learned = Learned::load()?.words;
             edit_word(&mut file, to, *on, &learned)?;

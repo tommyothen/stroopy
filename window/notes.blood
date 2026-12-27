@@ -139,7 +139,7 @@ fn writing(s: App, n: Note, i: u64, mut v: ui.View<Msg>, p: Palette) {
             let _ = v.paint_rect(ui.PaintRect { at: n.cursor_rect(), fill: p.accent })
         }
         if empty {
-            v.text_box("hint", "Start a note", .Fill, .Fixed(h), label(mut v, n.size, REG, p.quiet))
+            v.text_box("hint", if s.step == Step.Try { "Go on, say something." } else { "Start a note" }, .Fill, .Fixed(h), label(mut v, n.size, REG, p.quiet))
             if s.state != "recording" {
                 let width = std.num.min<f32>(n.width, if first { 1100.0 } else { 720.0 })
                 v.spacer("gap", .Fill, .Fixed(9.0))
@@ -185,7 +185,7 @@ fn tools(s: App, i: u64, mut v: ui.View<Msg>, p: Palette) {
         if n.id != 0 && !small {
             v.text_box("time", n.when, .Fixed(gutter(v.width()) - 8.0), .Fixed(24.0), label(mut v, 14.0, REG, p.quiet))
         }
-        let hint = if s.state == "processing" { "Tidying" } else if s.key.is_empty() { "Hold to talk" } else { "Hold ${s.key}" }
+        let hint = if s.state == "processing" { "Tidying" } else if s.setup is .Some(now) && now.models == "fetching" { "Fetching ears, ${now.percent}%" } else if s.key.is_empty() { "Hold to talk" } else { "Hold ${s.key}" }
         v.row("mic", ui.Box { w: .Hug, h: .Fixed(38.0), align: .Center, gap: 8.0 }) { v =>
             v.col("icon", ui.Box.fixed(18.0, 21.0)) { v =>
                 let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(6.0, 2.0, 6.0, 11.0), radius: 3.0, border_w: 1.3, border_color: p.accent, fill: ui.Color.clear() })
@@ -248,7 +248,7 @@ fn notes(s: App, mut v: ui.View<Msg>, p: Palette) {
     let w = v.width()
     let h = v.height()
     let query = std.text.lower(s.find.value.trim())
-    v.row("bar", ui.Box { h: .Fixed(if h < 560.0 { 48.0 } else { clamp(h * 0.074, 60.0, 84.0) }), gap: 10.0, align: .Center }) { v =>
+    if s.step == Step.Over { v.row("bar", ui.Box { h: .Fixed(if h < 560.0 { 48.0 } else { clamp(h * 0.074, 60.0, 84.0) }), gap: 10.0, align: .Center }) { v =>
         if s.removed is .Some(_) {
             if w >= 750.0 { v.text("gone", "Note deleted", label(mut v, 15.0, REG, p.text)) }
             button(mut v, "undo", "Undo", 15.0, 4.0, p.text, ui.Color.clear(), p, .Undo)
@@ -265,7 +265,7 @@ fn notes(s: App, mut v: ui.View<Msg>, p: Palette) {
             v.text_field("field", "Search notes", s.find, ui.FieldSpec { h: .Fixed(30.0), style: label(mut v, 15.0, REG, p.text) }) { move change => Msg.Find(move change) }
         }
         button(mut v, "fresh", "+   New note", 16.0, 15.0, p.paper, p.text, p, .Fresh)
-    }
+    } }
     if !s.saved { v.text_box("error", "Couldn’t save your notes", .Fill, .Fixed(30.0), label(mut v, 15.0, BOLD, p.text)) }
     let paper = v.style(ui.Style { bg: .Some(p.paper), radius: 14.0, clip_children: true })
     v.col("paper", ui.Box { h: .Fill, style: paper, pad: ui.Insets.xy(inset(w), 0.0) }) { v =>

@@ -49,27 +49,16 @@ settings window to edit. `nix run .` runs the CLI from a checkout. To build from
 source with Cargo and Blood instead, see
 [Building and development](docs/building.md).
 
-### Download the models
+### Open it
 
-Save the default models in `~/.local/share/stroopy/models`. Stroopy honours
-`XDG_DATA_HOME` and `XDG_CONFIG_HOME` for all data and config paths.
+Run `stroopy settings`. The first time, it offers to:
 
-- [Cohere Transcribe 2 Nano](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF):
-  `cohere-transcribe-2.0-nano-Q8_0.gguf` and
-  `mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf`
-- ["S1-mini" by "Superwhisper"](https://huggingface.co/superwhisper/s1-mini-GGUF):
-  `s1-mini-q4_k_m.gguf`
+1. Fetch the default models, about 1 GB, into `~/.local/share/stroopy/models`.
+2. Add a key to hold to `~/.config/hypr/hyprland.lua`. It leaves any key you've
+   already set up alone.
+3. Start Stroopy whenever you log in, and let you try it out.
 
-### Set up Hyprland
-
-Start `stroopyd` with your session, then bind a key to `stroopy start` on press
-and `stroopy stop` on release, or `stroopy toggle` for a single tap. For blur on
-the translucent recorder window, add a layer rule matching namespace `^stroopy$`
-with blur on and `ignore_alpha` set to `0.18`. In Hyprland's Lua config:
-
-```lua
-hl.layer_rule({ name = "stroopy", match = { namespace = "^stroopy$" }, blur = true, ignore_alpha = 0.18 })
-```
+To set it up by hand instead, see [Setting up by hand](docs/settings.md#setting-up-by-hand).
 
 ## Using Stroopy
 

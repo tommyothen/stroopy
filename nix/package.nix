@@ -1,6 +1,6 @@
 {
   lib, callPackage, rustPlatform, runCommand, makeWrapper,
-  mesa, pipewire, wtype, wl-clipboard, grim, tesseract, glib,
+  mesa, pipewire, wtype, wl-clipboard, curl, grim, tesseract, glib,
   coreutils, libglvnd, libx11, libxext, replaceVars,
 }:
 
@@ -53,7 +53,7 @@ runCommand "stroopy-${version}" {
     echo "if [[ \$1 == --help || \$1 == -h ]]; then echo 'Usage: $1'; exit 0; fi"
   }
 
-  makeWrapper ${rust}/bin/stroopy "$out/bin/stroopy" --prefix PATH : "$out/bin:${lib.makeBinPath [ glib wl-clipboard ]}"
+  makeWrapper ${rust}/bin/stroopy "$out/bin/stroopy" --prefix PATH : "$out/bin:${lib.makeBinPath [ coreutils curl glib wl-clipboard ]}"
   makeWrapper ${rust}/bin/stroopyd "$out/bin/stroopyd" \
     --prefix PATH : "$out/bin:${tools}" "''${gpu[@]}" \
     --run "$(usageGuard 'stroopyd')"

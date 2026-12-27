@@ -1,5 +1,31 @@
 # Settings, notes and daily use
 
+## Setting up by hand
+
+The first run of `stroopy settings` does all of this for you. It shows up while
+a default model is missing, or while no key in Hyprland runs Stroopy.
+
+Save the default models in `~/.local/share/stroopy/models`. Stroopy honours
+`XDG_DATA_HOME` and `XDG_CONFIG_HOME` for all data and config paths.
+
+- [Cohere Transcribe 2 Nano](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF):
+  `cohere-transcribe-2.0-nano-Q8_0.gguf` and
+  `mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf`
+- ["S1-mini" by "Superwhisper"](https://huggingface.co/superwhisper/s1-mini-GGUF):
+  `s1-mini-q4_k_m.gguf`
+
+Start `stroopyd` with your session, then bind a key to `stroopy start` on press
+and `stroopy stop` on release, or `stroopy toggle` for a single tap. For blur on
+the translucent recorder window, add a layer rule matching namespace `^stroopy$`
+with blur on and `ignore_alpha` set to `0.18`. In Hyprland's Lua config:
+
+```lua
+hl.layer_rule({ name = "stroopy", match = { namespace = "^stroopy$" }, blur = true, ignore_alpha = 0.18 })
+```
+
+Setup writes its key to `~/.config/hypr/stroopy.lua` and adds one line to
+`hyprland.lua` to load it. Delete both to undo it.
+
 ## How dictation works
 
 While you hold the key, `stroopyd` records from your default PipeWire microphone

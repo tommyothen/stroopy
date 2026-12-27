@@ -89,8 +89,9 @@ fn draw(s: App, mut v: ui.View<Msg>) {
         }
         v.col("app", ui.Box { h: .Fill, pad: ui.Insets.xy(edge, 0.0) }) { v =>
             if s.settings is .Some(now) {
-                nav(s, now.name, mut v, p)
-                if s.page == Page.Notes { notes(s, mut v, p) }
+                if s.step == Step.Over { nav(s, now.name, mut v, p) }
+                if s.step != Step.Over { welcome(s, now.name, mut v, p) }
+                else if s.page == Page.Notes { notes(s, mut v, p) }
                 else { preferences(s, now, mut v, p, w - 2.0 * edge) }
             } else if !s.notes.is_empty() {
                 notes(s, mut v, p)

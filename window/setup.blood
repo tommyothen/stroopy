@@ -1,0 +1,100 @@
+/// The first run: fetch the models, pick a key, try it.
+namespace window.settings
+
+@derive(Eq, Show, Copy)
+enum Step { Ears, Key, Try, Over }
+
+/// Whether there's a note to write in.
+fn Step.writes(s: Step) -> bool { s == Step.Try || s == Step.Over }
+
+fn App.next(mut s: App) {
+    let unbound = s.setup is .Some(now) && !now.keys.is_empty()
+    if s.step == Step.Ears && unbound {
+        s.step = Step.Key
+        return
+    }
+    s.step = Step.Try
+    s.page = Page.Notes
+    s.focus = true
+    s.outbox.push(Change { change: "ready" })
+}
+
+fn heading(mut v: ui.View<Msg>, first: str, second: str, p: Palette) {
+    let size = clamp(v.width() * 0.066, 34.0, 104.0)
+    let style = label(mut v, size, REG, p.text)
+    v.text_box("first", first, .Fill, .Fixed(size * 1.08), style)
+    v.text_box("second", second, .Fill, .Fixed(size * 1.08), style)
+    v.spacer("under", .Fill, .Fixed(size * 0.34))
+}
+
+fn line(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) {
+    let size = clamp(v.width() * 0.018, 16.0, 25.0)
+    v.text_box(key, text, .Fill, .Fixed(size * 1.6), label(mut v, size, REG, color))
+}
+
+fn welcome(s: App, name: str, mut v: ui.View<Msg>, p: Palette) {
+    let .Some(now) = s.setup else { return }
+    let size = clamp(v.width() * 0.017, 16.0, 22.0)
+    let soft = if s.dark { p.quiet } else { p.text }
+    v.row("top", ui.Box { h: .Fixed(clamp(v.height() * 0.09, 56.0, 104.0)), align: .Center }) { v => brand(s, name, mut v, p) }
+    if s.step == Step.Try {
+        notes(s, mut v, p)
+    } else {
+        v.spacer("above", .Fill, .Fill)
+        if s.step == Step.Ears {
+            heading(mut v, "First, I need", "some ears.", p)
+            line(mut v, "what", "Two models, about 1 GB. They stay on this computer.", soft)
+        } else {
+            heading(mut v, "Pick the key", "you’ll talk with.", p)
+            if now.script.is_empty() {
+                v.row("keys", ui.Box { w: .Hug, gap: 8.0 }) { v =>
+                    for i in 0..now.keys.len() {
+                        let on = s.pick == i
+                        button(mut v, now.keys[i].name, now.keys[i].name, size, 14.0, if on { p.paper } else { p.text }, if on { p.accent } else { ui.Color.clear() }, p, .Pick(i))
+                    }
+                }
+                v.spacer("gap", .Fill, .Fixed(10.0))
+                if s.pick < now.keys.len() { line(mut v, "note", "${now.keys[s.pick].note}.", soft) }
+            } else {
+                line(mut v, "note", "I can’t change your Hyprland config, so paste this into it for me.", soft)
+            }
+            if now.models == "fetching" { line(mut v, "fetching", "Fetching ears, ${now.percent}%", soft) }
+        }
+        v.spacer("below", .Fill, .Fill)
+    }
+    v.row("foot", ui.Box { h: .Fixed(size + 30.0), align: .Center, gap: 14.0 }) { v =>
+        let small = label(mut v, clamp(size * 0.86, 15.0, 19.0), REG, soft)
+        match s.step {
+            .Ears => {
+                button(mut v, "fetch", "Fetch them", size, 16.0, p.paper, p.text, p, .Fetch)
+                button(mut v, "own", "I’ve got my own", size, 10.0, p.text, ui.Color.clear(), p, .Next)
+            }
+            .Key => {
+                if !now.script.is_empty() {
+                    button(mut v, "copy", "Copy it", size, 16.0, p.paper, p.text, p, .CopyScript)
+                    v.spacer("push", .Fill, .Fixed(1.0))
+                    button(mut v, "next", "Done that", size, 10.0, p.text, ui.Color.clear(), p, .Next)
+                } else if s.pick < now.keys.len() {
+                    // On the other side from the last screen's, so a double click can't agree to it.
+                    let what = if now.problem.is_empty() { "Adds a line to hyprland.lua, and a stroopy.lua next to it" } else { now.problem }
+                    v.text_box("what", what, .Fill, .Fixed(28.0), small)
+                    button(mut v, "skip", "Not now", size, 10.0, p.text, ui.Color.clear(), p, .Next)
+                    button(mut v, "bind", "Use ${now.keys[s.pick].name}", size, 16.0, p.paper, p.text, p, .Bind)
+                }
+            }
+            _ => {
+                let hold = if now.key.is_empty() { "Hold your key and talk" } else { "Hold ${now.key} and talk" }
+                let what = if now.models == "fetching" { "Fetching ears, ${now.percent}%. You can talk once they’re here" }
+                    else if now.models == "failed" { now.why }
+                    else if now.models == "missing" { "Add your own under Models, then talk" }
+                    else if !now.problem.is_empty() { now.problem }
+                    else if now.starts { "$hold. I’ll be here whenever you log in" }
+                    else { hold }
+                v.text_box("what", what, .Fill, .Fixed(28.0), small)
+                if now.models == "failed" { button(mut v, "again", "Try again", size, 10.0, p.text, ui.Color.clear(), p, .Fetch) }
+                button(mut v, "done", "Done", size, 16.0, p.paper, p.text, p, .Done)
+            }
+        }
+    }
+    v.spacer("bottom", .Fill, .Fixed(clamp(v.height() * 0.035, 14.0, 44.0)))
+}

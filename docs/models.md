@@ -8,7 +8,7 @@ GGUF file, run through `llama-server`, or any OpenAI-compatible HTTP endpoint
 
 By default, Stroopy loads Cohere Transcribe 2 Nano for speech and "S1-mini" by
 "Superwhisper" for clean-up from `~/.local/share/stroopy/models`. See
-[Download the models](../README.md#download-the-models) for the filenames.
+[Setting up by hand](settings.md#setting-up-by-hand) for the filenames.
 
 Drop extra local speech models and their matching `mmproj-<filename>` encoders
 into `~/.local/share/stroopy/models` to switch between them in

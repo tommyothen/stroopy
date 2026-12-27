@@ -2,6 +2,7 @@
 
 mod notes;
 mod settings;
+mod setup;
 mod theme;
 mod title;
 

@@ -17,6 +17,13 @@ struct Header { kind: str }
 @derive(std.Json)
 struct Binding { key: str }
 @derive(std.Json)
+struct KeyChoice { name: str, note: str, free: bool }
+/// Only sent when something is missing. `keys` is empty once there's one to hold.
+@derive(std.Json)
+struct Setup {
+    models: str, percent: u64, why: str, keys: Vec<KeyChoice>, key: str, script: str, problem: str, starts: bool
+}
+@derive(std.Json)
 struct SavedNote { id: u64, text: str, title: str, when: str }
 @derive(std.Json)
 struct Notebook { notes: Vec<SavedNote> }
@@ -43,6 +50,21 @@ fn receive(mut s: App, line: [u8]) -> bool fails { std.json.Bad } {
             s.key = binding.key
             s.settings = .Some(move new)
             s.settings_changed = true
+        }
+        "setup" => {
+            let new = std.json.decode_bytes<Setup>(line)?
+            let first = s.setup is .None
+            if first {
+                for i in 0..new.keys.len() {
+                    if new.keys[i].free { s.pick = i; break }
+                }
+            }
+            let (missing, unbound) = (new.models == "missing", !new.keys.is_empty())
+            s.setup = .Some(move new)
+            if first {
+                s.step = Step.Ears
+                if !missing { s.next() }
+            } else if s.step == Step.Key && !unbound { s.next() }
         }
         "theme" => {
             let theme = std.json.decode_bytes<Theme>(line)?

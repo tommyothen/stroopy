@@ -27,6 +27,12 @@ enum Msg {
     Delete(u64)
     Undo
     Talk(bool)
+    Fetch
+    Pick(u64)
+    Bind
+    CopyScript
+    Next
+    Done
 }
 
 /// Dictated text that has just gone into a note.
@@ -70,6 +76,9 @@ struct App {
     show_dust: bool = false
     replay: bool = false
     noise: u64 = 0
+    setup: Option<Setup> = Option.None
+    step: Step = Step.Over
+    pick: u64 = 0
     outbox: Vec<Change> = []
 }
 
@@ -239,6 +248,24 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.outbox.push(Change { change: "talk", on: held })
             s.focus = true
         }
+        .Fetch => {
+            s.outbox.push(Change { change: "fetch" })
+            if s.step == Step.Ears { s.next() }
+        }
+        .Pick(i) => { s.pick = i }
+        .Bind => {
+            if s.setup is .Some(now) && s.pick < now.keys.len() {
+                s.outbox.push(Change { change: "bind", to: now.keys[s.pick].name.clone() })
+            }
+        }
+        .CopyScript => {
+            if s.setup is .Some(now) { s.outbox.push(Change { change: "copy", to: now.script.clone() }) }
+        }
+        .Next => s.next()
+        .Done => {
+            s.step = Step.Over
+            s.focus = true
+        }
     }
     cmds
 }
@@ -325,7 +352,7 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost, window.dust.Let
                 scene.invalidate()
             }
         }
-        if app.page == Page.Notes { prepare(mut app, mut scene, sh) }
+        if app.page == Page.Notes && app.step.writes() { prepare(mut app, mut scene, sh) }
         let kind = scene.step_host_with_deferred(app, mut sh, draw)
         if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() {
             caret(mut app, mut scene)
