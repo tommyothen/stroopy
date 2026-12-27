@@ -70,6 +70,21 @@ pub struct Sound {
     at: (usize, usize),
 }
 
+impl Sound {
+    pub fn tag(&self) -> String {
+        format!("[{}]", self.name)
+    }
+
+    #[cfg(test)]
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            samples: Vec::new(),
+            at: (0, 0),
+        }
+    }
+}
+
 /// Finished text, cut where the sounds go.
 pub enum Piece<'a> {
     Text(&'a str),
@@ -93,7 +108,7 @@ impl Heard {
                 .iter()
                 .map(|piece| match piece {
                     Piece::Text(text) => (*text).to_owned(),
-                    Piece::Sound(sound) => format!("[{}]", sound.name),
+                    Piece::Sound(sound) => sound.tag(),
                 })
                 .collect(),
         )
@@ -368,13 +383,7 @@ mod tests {
     fn tags_go_back_where_they_were() {
         let heard = Heard {
             text: "it goes Kablow then Kablow".into(),
-            sounds: ["bing", "sound"]
-                .map(|name| Sound {
-                    name: name.into(),
-                    samples: Vec::new(),
-                    at: (0, 0),
-                })
-                .into(),
+            sounds: ["bing", "sound"].map(Sound::new).into(),
             clip_apps: vec!["t3code".into()],
             missed: false,
         };

@@ -160,7 +160,7 @@ impl Delivery {
 
         // Reads your clipboard before anything replaces it, and only if needed.
         let mut paster = None;
-        let mut after_sound = false;
+        let mut after_sound = None;
         for (i, piece) in pieces.iter().enumerate() {
             // A sound takes a moment to paste, long enough to move.
             if i > 0 && !here.is(&Target::here(self.textbox.as_ref()).await) {
@@ -169,7 +169,7 @@ impl Delivery {
             let last = i + 1 == pieces.len();
             match piece {
                 Piece::Text(text) => {
-                    let text = if after_sound { after_clip(text) } else { text };
+                    let text = &tagged(after_sound.take(), text)[..];
                     let typed = match &self.textbox {
                         Some(textbox) if *open => {
                             *open = !last;
@@ -181,12 +181,11 @@ impl Delivery {
                         let paster = paster_for(&mut paster, here).await;
                         paster.text(text).await?;
                     }
-                    after_sound = false;
                 }
                 Piece::Sound(sound) => {
                     let path = save_clip(sound)?;
                     paster_for(&mut paster, here).await.file(&path).await?;
-                    after_sound = true;
+                    after_sound = Some(sound);
                 }
             }
         }
@@ -248,9 +247,11 @@ async fn paster_for<'a>(slot: &'a mut Option<Paster>, here: &Target) -> &'a Past
     slot.as_ref().expect("just made")
 }
 
-/// The app leaves a space after an attachment, so a comma there looks lost.
-fn after_clip(text: &str) -> &str {
-    text.trim_start_matches([' ', ',', '.'])
+/// Writes the tag after an attached sound, for models that can't listen to it.
+/// The app leaves a space after the attachment.
+fn tagged(sound: Option<&Sound>, text: &str) -> String {
+    let tag = sound.map(Sound::tag).unwrap_or_default();
+    format!("{tag}{text}")
 }
 
 /// Saves a sound where an app can read it.
@@ -274,6 +275,17 @@ fn save_clip(sound: &Sound) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_attached_sound_is_written_out_too() {
+        let sound = Sound::new("kablow");
+        assert_eq!(
+            tagged(Some(&sound), ", then stops."),
+            "[kablow], then stops."
+        );
+        assert_eq!(tagged(Some(&sound), ""), "[kablow]");
+        assert_eq!(tagged(None, "It goes "), "It goes ");
+    }
 
     #[test]
     fn titles_match_whatever_the_count() {

@@ -201,7 +201,7 @@ pub struct SoundsConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SoundText {
-    /// Attaches the sound itself, where you made it.
+    /// Attaches the sound itself where you made it, followed by the tag.
     Clip,
     /// Such as `[kablow]`, or `[sound]` if it isn't clear how to spell it.
     Tag,
