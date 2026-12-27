@@ -43,7 +43,8 @@ pub async fn run(
             Err(RecvError::Lagged(_)) => continue,
             Err(RecvError::Closed) => return,
         };
-        if event == Event::Recording {
+        let recording = matches!(event, Event::Recording { .. });
+        if recording {
             let place = look.borrow().place;
             hidden = match &textbox {
                 Some(textbox) if place == Place::Cursor => textbox.offered().await,
@@ -56,7 +57,7 @@ pub async fn run(
         let gone = window
             .as_mut()
             .is_none_or(|child| !matches!(child.try_wait(), Ok(None)));
-        if gone && event == Event::Recording {
+        if gone && recording {
             window = open(&program, &look.borrow());
         }
         if let Some(child) = &mut window {

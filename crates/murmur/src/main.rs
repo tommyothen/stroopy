@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use murmur_core::{
     config,
-    ipc::{Command, Event},
+    ipc::{Command, Event, Topic},
     learn,
     vocabulary::{Learned, Vocabulary},
 };
@@ -49,7 +49,11 @@ enum Action {
     /// Open the settings window
     Settings,
     /// Print daemon events as JSON lines, without what you say
-    Watch,
+    Watch {
+        /// Loudness too, about 30 times a second
+        #[arg(long)]
+        levels: bool,
+    },
     /// Check the config file and print every setting
     Config,
 }
@@ -66,7 +70,7 @@ async fn main() -> Result<()> {
         Action::Recover => recover().await,
         Action::Words { text, learn } => words(text, learn),
         Action::Settings => settings::run().await,
-        Action::Watch => watch().await,
+        Action::Watch { levels } => watch(levels).await,
         Action::Config => {
             println!("{:#?}", config::load()?);
             Ok(())
@@ -142,8 +146,10 @@ fn words(text: Option<String>, learn_first: bool) -> Result<()> {
     Ok(())
 }
 
-async fn watch() -> Result<()> {
-    let mut events = BufReader::new(connect().await?).lines();
+async fn watch(levels: bool) -> Result<()> {
+    let mut to = vec![Topic::State, Topic::Speed];
+    to.extend(levels.then_some(Topic::Levels));
+    let mut events = send(Command::Subscribe { to }).await?;
     while let Some(line) = events.next_line().await? {
         println!("{line}");
     }

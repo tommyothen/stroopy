@@ -14,7 +14,11 @@ use crate::{
     transcriber::Transcriber,
 };
 use anyhow::{anyhow, bail, Context, Result};
-use murmur_core::{config::Config, ipc::Event, COMMAND};
+use murmur_core::{
+    config::Config,
+    ipc::{Event, Outcome},
+    COMMAND,
+};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -149,6 +153,7 @@ impl Worker {
         match delivery.run().await {
             Ok(None) => settle(&self.ipc, kept, whole(())),
             Ok(Some(waiting)) => {
+                self.ipc.finished(Outcome::Waiting);
                 let ipc = Arc::clone(&self.ipc);
                 tokio::spawn(async move {
                     settle(&ipc, kept, waiting.wait().await.and_then(whole));
@@ -247,6 +252,10 @@ impl Worker {
 
 /// Deletes the recording if its text landed, and otherwise says how to get it back.
 fn settle(ipc: &IpcServer, kept: Option<Kept>, landed: Result<()>) {
+    let result = match landed {
+        Ok(()) => Outcome::Typed,
+        Err(_) => Outcome::Failed,
+    };
     match (landed, kept) {
         (Ok(()), Some(kept)) => kept.landed(),
         (Ok(()), None) => {}
@@ -257,4 +266,5 @@ fn settle(ipc: &IpcServer, kept: Option<Kept>, landed: Result<()>) {
         }
         (Err(error), None) => ipc.error(&error),
     }
+    ipc.finished(result);
 }

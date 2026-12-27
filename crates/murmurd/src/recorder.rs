@@ -23,7 +23,7 @@ use crate::{
 use anyhow::{anyhow, Context, Result};
 use murmur_core::{
     config::{self, Config, Place},
-    ipc::{Command, Event},
+    ipc::{Command, Event, Outcome},
     COMMAND, NAME,
 };
 use std::{sync::Arc, time::Duration};
@@ -222,10 +222,11 @@ pub async fn run(mut cfg: Config) -> Result<()> {
             ) => {
                 drop(live);
                 let edit = tape.finish();
-                let give_up = || {
+                let give_up = |result| {
                     if let Some(textbox) = &textbox {
                         textbox.close();
                     }
+                    ipc.finished(result);
                     ipc.set_recording(false);
                 };
                 let started_in = started_in.await.ok().flatten();
@@ -249,11 +250,11 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                     Ok(_) => {
                         tracing::info!("no speech in that recording");
                         terminal::quietly("Didn't hear anything");
-                        give_up();
+                        give_up(Outcome::Nothing);
                     }
                     Err(error) => {
-                        give_up();
                         ipc.error(&error);
+                        give_up(Outcome::Failed);
                     }
                 }
             }
@@ -261,9 +262,12 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 if let Some(textbox) = &textbox {
                     textbox.close();
                 }
+                ipc.finished(Outcome::Cancelled);
                 ipc.set_recording(false);
             }
             (Command::Start, running) => take = running,
+            // The socket deals with this one itself.
+            (Command::Subscribe { .. }, running) => take = running,
             (Command::Stop | Command::Cancel, None) => {}
             (Command::Paste, running) => {
                 take = running;

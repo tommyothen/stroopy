@@ -2,8 +2,14 @@
 
 use crate::terminal;
 use anyhow::{bail, Result};
-use murmur_core::ipc::{Command, Event};
-use std::{collections::VecDeque, path::Path, sync::Mutex};
+use murmur_core::{
+    ipc::{Command, Event, Outcome, Topic, PROTOCOL},
+    NAME,
+};
+use std::{
+    collections::VecDeque, fs::Permissions, os::unix::fs::PermissionsExt, path::Path, sync::Mutex,
+    time::Instant,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
@@ -13,7 +19,7 @@ use tokio::{
 /// Both can be true: you can record while the last dictation is transcribed.
 #[derive(Clone, Copy, Default)]
 struct State {
-    recording: bool,
+    recording: Option<Instant>,
     processing: bool,
 }
 
@@ -21,8 +27,11 @@ impl State {
     fn event(self) -> Event {
         match self {
             State {
-                recording: true, ..
-            } => Event::Recording,
+                recording: Some(since),
+                ..
+            } => Event::Recording {
+                ms: since.elapsed().as_millis() as u64,
+            },
             State {
                 processing: true, ..
             } => Event::Processing,
@@ -68,7 +77,10 @@ impl IpcServer {
         if path.exists() {
             std::fs::remove_file(path)?;
         }
-        Ok(UnixListener::bind(path)?)
+        let listener = UnixListener::bind(path)?;
+        // Only for you, whatever folder it is in.
+        std::fs::set_permissions(path, Permissions::from_mode(0o600))?;
+        Ok(listener)
     }
 
     pub async fn serve(&self, listener: UnixListener) {
@@ -76,7 +88,14 @@ impl IpcServer {
             match listener.accept().await {
                 Ok((stream, _)) => {
                     let events = self.events.subscribe();
-                    let mut first = vec![self.state.borrow().event()];
+                    let mut first = vec![
+                        Event::Hello {
+                            protocol: PROTOCOL,
+                            app: NAME.to_owned(),
+                            version: env!("CARGO_PKG_VERSION").to_owned(),
+                        },
+                        self.state.borrow().event(),
+                    ];
                     first.extend(self.speed.lock().unwrap().clone());
                     tokio::spawn(client(stream, first, events, self.commands.clone()));
                 }
@@ -90,7 +109,7 @@ impl IpcServer {
     }
 
     pub fn set_recording(&self, on: bool) {
-        self.update(|state| state.recording = on);
+        self.update(|state| state.recording = on.then(Instant::now));
     }
 
     pub fn set_processing(&self, on: bool) {
@@ -100,9 +119,14 @@ impl IpcServer {
     /// Goes straight from recording to processing, with no idle moment between.
     pub fn hand_over(&self) {
         self.update(|state| {
-            state.recording = false;
+            state.recording = None;
             state.processing = true;
         });
+    }
+
+    /// Call it before the state changes to idle.
+    pub fn finished(&self, result: Outcome) {
+        self.send(Event::Finished { result });
     }
 
     fn update(&self, change: impl FnOnce(&mut State)) {
@@ -151,6 +175,7 @@ async fn client(
     // `murmur start` sends its command and leaves without reading any events,
     // so a failed write must not stop us reading what it said.
     let mut listening = true;
+    let mut wanted = vec![Topic::State, Topic::Speed];
     loop {
         while let Some(event) = next.pop_front() {
             let Ok(mut line) = serde_json::to_string(&event) else {
@@ -161,9 +186,11 @@ async fn client(
         }
         tokio::select! {
             event = events.recv(), if listening => match event {
-                // What you're saying is only for the recorder window.
-                Ok(Event::Words { .. }) => {}
-                Ok(event) => next.push_back(event),
+                Ok(event) => {
+                    if event.topic().is_some_and(|topic| wanted.contains(&topic)) {
+                        next.push_back(event);
+                    }
+                }
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => return,
             },
@@ -171,13 +198,19 @@ async fn client(
             line = lines.next_line() => {
                 let Ok(Some(line)) = line else { return };
                 match serde_json::from_str(&line) {
+                    Ok(Command::Subscribe { to }) => wanted = to,
                     Ok(command) => {
                         let reply = reply.clone();
                         if commands.send(Request { command, reply }).await.is_err() {
                             return;
                         }
                     }
-                    Err(error) => tracing::warn!("ignored a bad command: {error}"),
+                    Err(error) => {
+                        tracing::warn!("ignored a bad command: {error}");
+                        next.push_back(Event::Error {
+                            message: format!("not a command: {error}"),
+                        });
+                    }
                 }
             }
         }
@@ -228,10 +261,39 @@ mod tests {
 
         let text = String::from("private");
         events.send(Event::Words { text }).unwrap();
+        events.send(Event::Levels { bands: vec![] }).unwrap();
         events.send(Event::Idle).unwrap();
         for client in [&mut asker, &mut other] {
             let line = client.next_line().await.unwrap().unwrap();
             assert_eq!(serde_json::from_str::<Event>(&line).unwrap(), Event::Idle);
         }
+    }
+
+    #[tokio::test]
+    async fn a_client_only_gets_what_it_asked_for() {
+        let (tx, _commands) = mpsc::channel(1);
+        let events = broadcast::channel(8).0;
+        let (near, far) = UnixStream::pair().unwrap();
+        tokio::spawn(client(far, Vec::new(), events.subscribe(), tx));
+        let mut near = BufReader::new(near).lines();
+        // The answer to the bad one shows that the first has been read.
+        let ask = b"{\"cmd\":\"subscribe\",\"to\":[\"levels\"]}\nnonsense\n";
+        near.get_mut().get_mut().write_all(ask).await.unwrap();
+        let answer = near.next_line().await.unwrap().unwrap();
+        assert!(answer.contains("not a command"), "{answer}");
+        let levels = Event::Levels { bands: vec![0.5] };
+        events.send(Event::Idle).unwrap();
+        events.send(levels.clone()).unwrap();
+        let line = near.next_line().await.unwrap().unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&line).unwrap(), levels);
+    }
+
+    #[test]
+    fn clients_can_skip_events_they_do_not_know() {
+        let newer = r#"{"event":"from_the_future","extra":1}"#;
+        assert_eq!(
+            serde_json::from_str::<Event>(newer).unwrap(),
+            Event::Unknown
+        );
     }
 }

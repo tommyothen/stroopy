@@ -3,6 +3,7 @@
 //! `pw-record` picks the device and converts it to what speech models expect.
 
 use anyhow::{bail, Context, Result};
+use murmur_core::{COMMAND, NAME};
 use std::{
     process::Stdio,
     sync::{Arc, Mutex},
@@ -30,7 +31,8 @@ impl Microphone {
     pub fn open(max: Duration) -> Result<Self> {
         let mut process = Command::new("pw-record")
             .args(["--rate", "16000", "--channels", "1", "--format", "f32"])
-            .args(["--latency", "20ms", "--raw", "-"])
+            .args(["--latency", "20ms", "--raw"])
+            .args(["--properties", &properties(), "-"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -82,6 +84,19 @@ impl Microphone {
         }
         Ok(samples)
     }
+}
+
+/// What desktops show while the microphone is on.
+fn properties() -> String {
+    serde_json::json!({
+        "application.name": NAME,
+        "application.id": COMMAND,
+        "application.icon-name": COMMAND,
+        "node.name": COMMAND,
+        "node.description": NAME,
+        "media.name": "Dictation",
+    })
+    .to_string()
 }
 
 /// False for silence, steady background noise and accidental key presses, which

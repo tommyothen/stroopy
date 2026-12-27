@@ -1,7 +1,37 @@
-//! Messages on the daemon's Unix socket, one JSON object per line.
+//! Messages on the daemon's Unix socket, one JSON object per line. Other programs
+//! use it too, so keep `docs/socket.md` in step with this.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+
+/// Goes up when something a client relies on is changed or removed, but not when
+/// something is added.
+pub const PROTOCOL: u32 = 1;
+
+/// Kinds of event a client can ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Topic {
+    /// What it's doing, how each dictation ended, and errors.
+    State,
+    Levels,
+    Speed,
+}
+
+/// How a dictation ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// The text is where it belongs.
+    Typed,
+    /// You moved, so the text goes in when you come back. Another one follows.
+    Waiting,
+    Cancelled,
+    /// There was no speech in it.
+    Nothing,
+    /// An `error` just before it says why.
+    Failed,
+}
 
 /// Sent by clients: the key bindings, the CLI and the recorder window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +58,10 @@ pub enum Command {
     },
     /// Finish the newest recording whose text never landed.
     Recover,
+    /// Choose which events this client gets, instead of `state` and `speed`.
+    Subscribe {
+        to: Vec<Topic>,
+    },
 }
 
 /// Sent by the daemon. A new client first gets the current state. What you said
@@ -35,13 +69,27 @@ pub enum Command {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
+    /// Always the first one.
+    Hello {
+        protocol: u32,
+        app: String,
+        version: String,
+    },
     Idle,
-    Recording,
+    /// Listening.
+    Recording {
+        /// For how long so far.
+        ms: u64,
+    },
     /// Loudness per frequency band, 0 to 1, low to high. About 30 a second.
     Levels {
         bands: Vec<f32>,
     },
+    /// Transcribing and tidying up.
     Processing,
+    Finished {
+        result: Outcome,
+    },
     /// Everything heard so far in this recording, before cleanup. Only for the
     /// recorder window.
     Words {
@@ -70,4 +118,24 @@ pub enum Event {
     Error {
         message: String,
     },
+    /// Something newer than this client.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Event {
+    /// None if it has what you said in it, so only whoever asked may have it.
+    pub fn topic(&self) -> Option<Topic> {
+        match self {
+            Self::Words { .. } | Self::Done { .. } | Self::Recovered { .. } | Self::Unknown => None,
+            Self::Levels { .. } => Some(Topic::Levels),
+            Self::Speed { .. } => Some(Topic::Speed),
+            Self::Hello { .. }
+            | Self::Idle
+            | Self::Recording { .. }
+            | Self::Processing
+            | Self::Finished { .. }
+            | Self::Error { .. } => Some(Topic::State),
+        }
+    }
 }
