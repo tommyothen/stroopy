@@ -1,0 +1,161 @@
+/// The desktop editor widget only declares a document. Use its document
+/// kernel and keep the visual lines, selection and composition together here.
+namespace window.settings
+
+struct Line {
+    start: u64, end: u64
+    bytes: Vec<u64> = []
+    xs: Vec<f32> = []
+}
+
+struct Note {
+    id: u64 = 0
+    when: str = ""
+    title: ui.TextField = ui.TextField {}
+    manual: bool = false
+    editing_title: bool = false
+    doc: ui.doc.Document = ui.doc.Document.new("", ui.doc.HistoryLimit {})
+    sel: ui.doc.Selection = ui.doc.Selection {}
+    marked: str = ""
+    cursor: u64 = 0
+    deleted: bool = false
+    lines: Vec<Line> = []
+    width: f32 = 0.0
+    size: f32 = 0.0
+    face: u8 = 0
+}
+
+fn Note.start(n: Note) -> u64 { std.num.min<u64>(n.sel.anchor, n.sel.caret) }
+fn Note.end(n: Note) -> u64 { std.num.max<u64>(n.sel.anchor, n.sel.caret) }
+
+fn Note.display(n: Note) -> str {
+    if n.marked.is_empty() { return n.doc.to_str() }
+    let t = n.doc.text()
+    "${t[0..n.start()]}${n.marked}${t[n.end()..t.len()]}"
+}
+
+fn Note.caret(n: Note) -> u64 {
+    if n.marked.is_empty() { n.sel.caret } else { n.start() + n.cursor }
+}
+
+fn Note.row(n: Note) -> u64 {
+    let i = n.lines.len()
+    while i > 0 {
+        i -= 1
+        if n.lines[i].start <= n.caret() { return i }
+    }
+    0
+}
+
+fn Line.x(l: Line, at: u64) -> f32 {
+    if at <= l.start || l.xs.is_empty() { return 0.0 }
+    for i in 0..l.xs.len() { if l.start + l.bytes[i] >= at { return l.xs[i] } }
+    l.xs[l.xs.len() - 1]
+}
+
+fn Line.hit(l: Line, x: f32) -> u64 {
+    let best = l.start
+    let dist = std.f32.abs(x)
+    for i in 0..l.xs.len() {
+        let d = std.f32.abs(l.xs[i] - x)
+        if d < dist {
+            best = l.start + l.bytes[i]
+            dist = d
+        }
+    }
+    best
+}
+
+/// Wrap at spaces where possible. A long word still breaks on a grapheme.
+fn Note.wrap(mut n: Note, sh: ui.Window, width: f32, size: f32, face: u8) -> bool needs { ui.WindowHost } {
+    if n.width == width && n.size == size && n.face == face { return false }
+    n.width = width
+    n.size = size
+    n.face = face
+    n.lines.clear()
+    let t = n.display()
+    let bytes = Vec.new<u8>()
+    bytes.push_str_range(t, 0, t.len())
+    let start: u64 = 0
+    loop {
+        let i = start
+        let space = start
+        while i < t.len() && t.byte(i) != '\n' {
+            let next = std.text.next_grapheme(t, i)
+            if i > start && sh.measure_bytes(bytes.view_range(start, next), size, face, []) > width - 3.0 {
+                if space > start { i = space }
+                break
+            }
+            if t.byte(i) == ' ' { space = next }
+            i = next
+        }
+        let line = Line { start, end: i }
+        let at = start
+        line.bytes.push(0)
+        while at < i {
+            at = std.text.next_grapheme(t, at)
+            line.bytes.push(at - start)
+        }
+        let part = Vec.new<u8>()
+        part.push_str_range(t, start, i - start)
+        let _ = ui.host_field_offsets(sh.host_handle(), part, size, face.to_u64(), line.bytes, mut line.xs)
+        n.lines.push(move line)
+        if i == t.len() { break }
+        start = if t.byte(i) == '\n' { i + 1 } else { i }
+    }
+    true
+}
+
+fn Note.select(mut n: Note, at: u64, extend: bool) {
+    n.sel.caret = at
+    if !extend { n.sel.anchor = at }
+}
+
+fn Note.edit(mut n: Note, move edit: ui.doc.Edit) -> bool {
+    n.marked = ""
+    n.width = 0.0
+    let rev = n.doc.rev()
+    let .Some(d) = n.doc.apply(rev, edit) else { return false }
+    n.select(ui.doc.boundary(n.doc.text(), d.at + d.inserted_len, .After), false)
+    true
+}
+
+fn Note.put(mut n: Note, move text: str) -> bool {
+    n.edit(.Replace { selection: n.sel, text: move text })
+}
+
+fn Note.key(mut n: Note, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    let k = n.sel.caret
+    let ctrl = mods.ctrl || mods.cmd
+    if ctrl && key is .Char { ch } {
+        let c = std.text.ascii_lower(ch.to_u8())
+        if c == 'a' { n.sel = ui.doc.Selection { caret: n.doc.len() } }
+        if c == 'z' { return n.edit(if mods.shift { .Redo } else { .Undo }) }
+        if c == 'y' { return n.edit(.Redo) }
+        if c == 'x' { return n.put("") }
+        return false
+    }
+    if key is .Enter { return n.put("\n") }
+    if key is .Space { return n.put(" ") }
+    let at = k
+    if key is .Left || key is .Backspace {
+        if k > 0 { at = std.text.prev_grapheme(n.doc.text(), k) }
+        if key is .Left && !mods.shift && n.start() != n.end() { at = n.start() }
+    } else if key is .Right || key is .Delete {
+        if k < n.doc.len() { at = std.text.next_grapheme(n.doc.text(), k) }
+        if key is .Right && !mods.shift && n.start() != n.end() { at = n.end() }
+    } else if !n.lines.is_empty() && n.width > 0.0 {
+        let row = n.row()
+        let l = n.lines[row]
+        if key is .Home { at = if ctrl { 0 } else { l.start } }
+        if key is .End { at = if ctrl { n.doc.len() } else { l.end } }
+        if key is .Up { at = if row > 0 { n.lines[row - 1].hit(l.x(k)) } else { 0 } }
+        if key is .Down { at = if row + 1 < n.lines.len() { n.lines[row + 1].hit(l.x(k)) } else { n.doc.len() } }
+    }
+    if key is .Backspace || key is .Delete {
+        if n.start() == n.end() { n.sel.anchor = at }
+        return n.put("")
+    }
+    n.select(at, mods.shift)
+    false
+}

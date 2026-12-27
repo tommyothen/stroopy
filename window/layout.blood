@@ -1,0 +1,124 @@
+namespace window.settings
+
+fn clamp(x: f32, lo: f32, hi: f32) -> f32 { std.num.min<f32>(hi, std.num.max<f32>(lo, x)) }
+fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+@derive(Copy)
+struct Palette {
+    text: ui.Color, quiet: ui.Color, accent: ui.Color, paper: ui.Color
+    line: ui.Color, active: ui.Color, hover: ui.Color
+}
+
+fn palette(dark: bool) -> Palette {
+    if dark {
+        Palette { text: ink(0xffffff), quiet: ink(0xc9bdbd), accent: ink(0xffb29c), paper: ink(0x1b1619),
+            line: ink(0x3c3438), active: ink(0x302426), hover: ui.Color.from_rgb(0xffffff, 0.1) }
+    } else {
+        Palette { text: ink(0x341020), quiet: ink(0x63404a), accent: ink(0x971337), paper: ink(0xfff7eb),
+            line: ink(0xe2cec5), active: ink(0x371020), hover: ui.Color.from_rgb(0x491528, 0.1) }
+    }
+}
+
+fn label(mut v: ui.View<Msg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(color), font: ui.Font.sized(size, face), pad: ui.Insets.zero() })
+}
+
+fn button(mut v: ui.View<Msg>, key: str, title: str, size: f32, pad: f32, color: ui.Color, bg: ui.Color, p: Palette, move msg: Msg) {
+    let style = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(if bg.a == 0.0 { p.hover } else { bg }),
+        pressed_bg: .Some(p.accent), color: .Some(color), pressed_color: .Some(p.paper),
+        radius: 7.0, pad: ui.Insets.xy(pad, 7.0), font: ui.Font.sized(size, REG) })
+    v.button_box(key, title, .Hug, .Fixed(size + 24.0), style, move msg)
+}
+
+fn rule(mut v: ui.View<Msg>, p: Palette) {
+    let style = v.style(ui.Style { bg: .Some(p.line) })
+    v.rect("rule", ui.Box { h: .Fixed(1.0), style })
+}
+
+fn brand(s: App, name: str, mut v: ui.View<Msg>, p: Palette) {
+    let size = clamp(v.width() * 0.02, 22.0, 34.0)
+    v.row("brand", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { v =>
+        v.image("logo", ui.Size { w: size * 1.6, h: size }, s.mark)
+        v.text("name", name, label(mut v, size, BOLD, p.text))
+    }
+}
+
+fn nav(s: App, name: str, mut v: ui.View<Msg>, p: Palette) {
+    let small = v.width() <= 680.0
+    let size = if small { 14.0 } else { clamp(v.width() * 0.012, 15.0, 19.0) }
+    if small {
+        v.spacer("top", .Fill, .Fixed(9.0))
+        brand(s, name, mut v, p)
+    }
+    v.row("nav", ui.Box { h: .Fixed(if small { 48.0 } else { clamp(v.height() * 0.09, 66.0, 104.0) }),
+        align: .Center, gap: if small { 0.0 } else { v.width() * 0.01 }, justify: if small { .SpaceBetween } else { .Start } }) { v =>
+        if !small {
+            brand(s, name, mut v, p)
+            v.spacer("after", .Fixed(v.width() * 0.016), .Fill)
+        }
+        let pages = [Page.Notes, Page.Recorder, Page.Words, Page.Sounds, Page.Models]
+        let names = ["Notes", "Recorder", "Words", "Sounds", "Models"]
+        for i in 0u64..5u64 {
+            let current = s.page == pages[i]
+            let color = if current { ink(0xffffff) } else if s.dark { p.quiet } else { p.text }
+            button(mut v, names[i], names[i], size, if small { 7.0 } else { 13.0 }, color,
+                if current { p.active } else { ui.Color.clear() }, p, .Open { page: pages[i] })
+        }
+    }
+}
+
+fn draw(s: App, mut v: ui.View<Msg>) {
+    let p = palette(s.dark)
+    let (w, h) = (v.width(), v.height())
+    let edge = clamp(w * 0.04, 14.0, 80.0)
+    v.stack("root", ui.Box.fill()) { v =>
+        v.image("background", ui.Size { w, h }, s.background)
+        if s.page == Page.Models || s.page == Page.Words || s.page == Page.Sounds {
+            v.col("ribbon", ui.Box { h: .Fill, justify: .Center }) { v =>
+                v.image("silk", ui.Size { w, h: h * 0.64 }, s.silk)
+            }
+        }
+        v.col("app", ui.Box { h: .Fill, pad: ui.Insets.xy(edge, 0.0) }) { v =>
+            if s.settings is .Some(now) {
+                nav(s, now.name, mut v, p)
+                if s.page == Page.Notes { notes(s, mut v, p) }
+                else { preferences(s, now, mut v, p, w - 2.0 * edge) }
+            } else if !s.notes.is_empty() {
+                notes(s, mut v, p)
+            }
+        }
+    }
+}
+
+/// A normalised texture stretches with the window. Only a theme change needs new pixels.
+fn sky(mut sh: ui.Window, id: ui.ImageId, dark: bool) -> ui.ImageId needs { ui.WindowHost } {
+    let w: u64 = 960
+    let h: u64 = 640
+    let out = std.buf.filled<u8>(w * h * 4, 255)
+    for y in 0..h {
+        for x in 0..w {
+            let u = x.to_f32() / w.to_f32()
+            let v = y.to_f32() / h.to_f32()
+            let k = (y * w + x) * 4
+            let noise = ((x * 277 + y * 193 + x * y * 83) % 101).to_f32() * 0.06
+            if dark {
+                let dy = (v - 0.5) * 2.2
+                let a = std.num.max<f32>(0.0, 1.0 - std.f32.sqrt(3.0 * u * u + dy * dy))
+                let b = std.num.max<f32>(0.0, 1.0 - std.f32.sqrt(3.7 * (1.0 - u) * (1.0 - u) + dy * dy))
+                out[k] = (74.0 * a + 81.0 * b + noise).to_u8()
+                out[k + 1] = (21.0 * a + 33.0 * b + noise).to_u8()
+                out[k + 2] = (44.0 * a + 21.0 * b + noise).to_u8()
+            } else {
+                let a = u + v * 0.47
+                let b = v - u * 0.18
+                let pane = std.num.min<f32>(std.num.min<f32>(a - 0.19, 0.88 - a), std.f32.abs(a - 0.54) - 0.018)
+                let light = clamp(0.5 + 65.0 * std.num.min<f32>(pane, std.num.min<f32>(std.f32.abs(b - 0.22), std.f32.abs(b - 0.72)) - 0.03), 0.0, 1.0) * 0.68
+                let t = 0.36 * u + 0.64 * v
+                out[k] = clamp(252.0 - 14.0 * t + 12.0 * light + noise, 0.0, 255.0).to_u8()
+                out[k + 1] = (195.0 - 37.0 * t + (45.0 + 37.0 * t) * light + noise).to_u8()
+                out[k + 2] = (158.0 + 24.0 * t + (56.0 - 24.0 * t) * light + noise).to_u8()
+            }
+        }
+    }
+    sh.replace_image(id, out.view_of(), w, h)
+}

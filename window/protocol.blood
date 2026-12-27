@@ -1,0 +1,97 @@
+namespace window.settings
+
+@derive(std.Json)
+struct Change { change: str, id: u64 = 0, to: str = "", on: bool = false }
+@derive(std.Json)
+struct Word { text: str, mine: bool, on: bool }
+@derive(std.Json)
+struct Model { name: str, file: str, on: bool }
+@derive(std.Json)
+struct Settings {
+    name: str, place: str, size: str, position: str, learn: bool, words: Vec<Word>, can_look: bool, look: bool
+    speech: Vec<Model>, cleanup: Model, can_spot: bool, spot: bool, write: str, speech_ms: u64, cleanup_ms: u64
+}
+
+@derive(std.Json)
+struct Header { kind: str }
+@derive(std.Json)
+struct Binding { key: str }
+@derive(std.Json)
+struct SavedNote { id: u64, text: str, title: str, when: str }
+@derive(std.Json)
+struct Notebook { notes: Vec<SavedNote> }
+@derive(std.Json)
+struct Label { id: u64, title: str, when: str }
+@derive(std.Json)
+struct Theme { dark: bool }
+@derive(std.Json)
+struct Saved { ok: bool }
+@derive(std.Json)
+struct State { now: str }
+@derive(std.Json)
+struct Levels { bands: Vec<f32> }
+
+fn receive(mut s: App, line: [u8]) -> bool fails { std.json.Bad } {
+    let h = std.json.decode_bytes<Header>(line)?
+    match h.kind {
+        "settings" => {
+            let new = std.json.decode_bytes<Settings>(line)?
+            if s.settings is .Some(old) {
+                if old.place != new.place || old.size != new.size || old.position != new.position { s.replay = true }
+            }
+            let binding = std.json.decode_bytes<Binding>(line) catch { std.json.Bad { .. } => Binding { key: "" } }
+            s.key = binding.key
+            s.settings = .Some(move new)
+            s.settings_changed = true
+        }
+        "theme" => { s.dark = std.json.decode_bytes<Theme>(line)?.dark }
+        "notes" => {
+            let book = std.json.decode_bytes<Notebook>(line)?
+            // Indices stay stable through edits, deletion and undo.
+            for i in 0..book.notes.len() {
+                let item = book.notes[book.notes.len() - 1 - i]
+                s.highest = std.num.max<u64>(s.highest, item.id)
+                let n = Note { id: item.id, when: item.when.clone(), doc: ui.doc.Document.new(item.text.clone(), ui.doc.HistoryLimit {}) }
+                n.title.set(item.title)
+                s.notes.push(move n)
+            }
+            s.fresh()
+        }
+        "note" => {
+            let item = std.json.decode_bytes<Label>(line)?
+            for n in mut s.notes {
+                if n.id != item.id { continue }
+                n.when = item.when.clone()
+                if !n.manual && n.title.value != item.title { n.title.set(item.title) }
+            }
+        }
+        "saved" => { s.saved = std.json.decode_bytes<Saved>(line)?.ok }
+        "state" => { s.state = std.json.decode_bytes<State>(line)?.now }
+        "levels" => {
+            if s.state != "recording" { return false }
+            s.levels = std.json.decode_bytes<Levels>(line)?.bands
+            return s.page == Page.Notes
+        }
+        _ => return false
+    }
+    true
+}
+
+/// Scan only the newly appended bytes, even for a notebook spanning many reads.
+fn read_lines(mut input: std.bytes.Bytes, from: u64, mut s: App) -> bool {
+    let all = input.view_of()
+    let start: u64 = 0
+    let dirty = false
+    for i in from..all.len {
+        if all[i] == '\n' {
+            if receive(mut s, all[start..i]) catch { std.json.Bad { .. } => false } { dirty = true }
+            start = i + 1
+        }
+    }
+    if start > 0 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(all[start..all.len])
+        input = move rest
+    }
+    dirty
+}

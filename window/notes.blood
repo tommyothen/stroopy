@@ -1,0 +1,221 @@
+namespace window.settings
+
+fn stream() -> ui.Id { ui.key("root").child("app").child("paper").child("stream") }
+fn editor(i: u64) -> ui.Id { stream().index(i).child("body").child("content").child("editor") }
+
+fn gutter(w: f32) -> f32 { if w <= 750.0 { 0.0 } else { clamp(0.12 * w, 110.0, 245.0) + 16.0 } }
+fn inset(w: f32) -> f32 { clamp(0.0325 * w, 18.0, 68.0) }
+
+fn prepare(mut s: App, mut scene: ui.Scene<Msg>, sh: ui.Window) needs { ui.WindowHost } {
+    if s.notes.is_empty() { return }
+    let w = scene.vp().w
+    let width = w - 2.0 * (clamp(0.04 * w, 14.0, 80.0) + inset(w)) - gutter(w) - 8.0
+    for n in mut s.notes {
+        if n.deleted { continue }
+        let empty = n.id == 0 && n.marked.is_empty()
+        let size = if empty { clamp(w * 0.028, 29.0, 52.0) } else { clamp(w * 0.015, 18.0, 29.0) }
+        if n.wrap(sh, width, size, if n.id != 0 && n.title.value.is_empty() { BOLD } else { REG }) {
+            // Input probes can have staged a draw before the new lines existed.
+            scene.invalidate()
+        }
+    }
+    if s.reset {
+        s.reset = false
+        let _ = scene.eph.scroll_by(stream(), 0.0 - 10000000.0, 0.0, scene.now_ns)
+        scene.invalidate()
+    }
+    if s.focus {
+        s.focus = false
+        s.writing = true
+        let target = editor(s.active)
+        ui.dispatch_with(mut scene, mut s, Msg.Focus(target), draw, on)
+    }
+}
+
+fn Note.leading(n: Note) -> f32 { n.size * 1.46 }
+
+fn Note.point(mut n: Note, x: f32, y: f32, extend: bool) {
+    if n.lines.is_empty() || !n.marked.is_empty() { return }
+    let row = std.num.min<u64>(n.lines.len() - 1, (std.num.max<f32>(0.0, y) / n.leading()).to_u64())
+    let at = n.lines[row].hit(x)
+    n.select(at, extend)
+}
+
+fn Note.cursor_rect(n: Note) -> ui.Rect {
+    let row = n.row()
+    ui.Rect.new(n.lines[row].x(n.caret()), row.to_f32() * n.leading() + n.size * 0.16, 1.7, n.size * 1.14)
+}
+
+fn caret(mut s: App, mut scene: ui.Scene<Msg>) {
+    let id = editor(s.active)
+    if scene.focused() != id || s.page != Page.Notes || s.notes.is_empty() {
+        return
+    }
+    let .Some(at) = scene.rect_of(id) else { return }
+    let n = s.notes[s.active]
+    if n.lines.is_empty() { return }
+    let rect = n.cursor_rect()
+    rect.x += at.x
+    rect.y += at.y
+    if s.reveal && scene.rect_of(stream()) is .Some(box) {
+        let dy = if rect.y < box.y { rect.y - box.y - 8.0 } else { std.num.max<f32>(0.0, rect.y + rect.h + 8.0 - box.y - box.h) }
+        if dy != 0.0 && scene.eph.scroll_by(stream(), dy, 10000000.0, scene.now_ns) { scene.invalidate() }
+    }
+    s.reveal = false
+    scene.slab.shown.ime_cursor = ui.ImeCursor.at(rect, n.start().to_u32(), n.end().to_u32())
+}
+
+fn writing(s: App, n: Note, i: u64, mut v: ui.View<Msg>, p: Palette) {
+    let text = n.display()
+    let h = n.leading()
+    let empty = text.is_empty() && n.id == 0
+    let focused = s.active == i && s.writing
+    let style = label(mut v, n.size, n.face, p.text)
+    v.col("editor", ui.Box { min_h: if empty { clamp(v.height() * 0.17, 128.0, 185.0) } else { h } }) { v =>
+        if focused && !n.lines.is_empty() {
+            let _ = v.paint_rect(ui.PaintRect { at: n.cursor_rect(), fill: p.accent })
+        }
+        if empty {
+            v.text_box("hint", "Start a note", .Fill, .Fixed(h), label(mut v, n.size, REG, p.quiet))
+            if n.marked.is_empty() && s.state != "recording" {
+                v.image("still", ui.Size { w: n.width, h: clamp(v.height() * 0.105, 75.0, 115.0) }, s.silk)
+            }
+        } else {
+            for j in 0..n.lines.len() {
+                let l = n.lines[j]
+                if l.end > text.len() || !text.is_char_boundary(l.start) || !text.is_char_boundary(l.end) { continue }
+                v.row_ix(j, ui.Box { h: .Fixed(h) }) { v =>
+                    if focused {
+                        let marked = !n.marked.is_empty()
+                        let x = l.x(n.start())
+                        let right = l.x(if marked { n.start() + n.marked.len() } else { n.end() })
+                        if right > x {
+                            let _ = v.paint_rect(ui.PaintRect {
+                                at: ui.Rect.new(x, if marked { h * 0.91 } else { 0.0 }, right - x, if marked { 1.5 } else { h })
+                                fill: if marked { p.accent } else { ui.Color.from_rgb(0x9090ff, 0.35) }
+                            })
+                        }
+                    }
+                    v.text_box("line", text[l.start..l.end], .Fill, .Fixed(h), style)
+                }
+            }
+        }
+    }
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button: .Left, .. } | .Up { .. } | .Cancel | .Text { .. } | .Composing { .. } | .Focus | .Blur => .Send(.Edit { i, event: move e })
+            .Move if s.dragging => .Send(.Edit { i, event: move e })
+            .Key { key: .Tab, .. } => .Pass
+            .Key { .. } => .Send(.Edit { i, event: move e })
+            _ => .Pass
+        }
+    }
+}
+
+fn tools(s: App, i: u64, mut v: ui.View<Msg>, p: Palette) {
+    let small = v.width() < 750.0
+    let size = clamp(v.width() * 0.012, 15.0, 19.0)
+    let n = s.notes[i]
+    v.row("tools", ui.Box { h: .Fixed(if v.height() < 560.0 { 40.0 } else { 56.0 }), align: .Center, gap: 8.0 }) { v =>
+        if n.id != 0 && !small {
+            v.text_box("time", n.when, .Fixed(gutter(v.width()) - 8.0), .Fixed(24.0), label(mut v, 14.0, REG, p.quiet))
+        }
+        let hint = if s.state == "processing" { "Tidying" } else if s.key.is_empty() { "Hold to talk" } else { "Hold ${s.key}" }
+        v.row("mic", ui.Box { w: .Hug, h: .Fixed(38.0), align: .Center, gap: 8.0 }) { v =>
+            v.col("icon", ui.Box.fixed(18.0, 21.0)) { v =>
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(6.0, 2.0, 6.0, 11.0), radius: 3.0, border_w: 1.3, border_color: p.accent, fill: ui.Color.clear() })
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0, 5.0, 12.0, 11.0), radius: 6.0, border_w: 1.3, border_color: p.accent, fill: ui.Color.clear() })
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(8.3, 16.0, 1.4, 3.0), fill: p.accent })
+            }
+            v.text_box("hint", hint, .Fixed(std.num.min<f32>(v.measure_text(hint, ui.Font.sized(size, REG)) + 3.0, if small { 122.0 } else { 240.0 })), .Fixed(28.0), label(mut v, size, REG, p.accent))
+        }
+        v.on_input { move e =>
+            match e.kind {
+                .Down { button: .Left, .. } => .Send(.Talk(true))
+                .Up { .. } | .Cancel => .Send(.Talk(false))
+                _ => .Pass
+            }
+        }
+        let count: u64 = if small { 8 } else { 18 }
+        v.col("level", ui.Box.fixed(count.to_f32() * 6.0, 24.0)) { v =>
+            for k in 0..count {
+                let live = s.state == "recording" && !s.levels.is_empty()
+                let h = if live { clamp(s.levels[k % s.levels.len()] * 23.0, 3.0, 23.0) } else { (6 + (k * 7) % 15).to_f32() }
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(k.to_f32() * 6.0, 12.0 - h * 0.5, 3.0, h), radius: 1.5,
+                    fill: ui.Color { a: if live { 1.0 } else { 0.35 }, ..p.accent } })
+            }
+        }
+        if n.id != 0 {
+            v.spacer("push", .Fill, .Fixed(1.0))
+            button(mut v, "copy", "Copy", 14.0, 5.0, p.quiet, ui.Color.clear(), p, .Copy(i))
+            button(mut v, "delete", "Delete", 14.0, 5.0, p.quiet, ui.Color.clear(), p, .Delete(i))
+        }
+    }
+}
+
+fn entry(s: App, i: u64, mut v: ui.View<Msg>, p: Palette) {
+    let n = s.notes[i]
+    let active = s.active == i
+    let gap = gutter(v.width())
+    v.col_ix(i, ui.Box { pad: ui.Insets.xy(0.0, 18.0) }) { v =>
+        if active { tools(s, i, mut v, p) }
+        if !active && gap == 0.0 { v.text("time", n.when, label(mut v, 13.0, REG, p.quiet)) }
+        v.row("body", ui.Box {}) { v =>
+            if gap > 0.0 {
+                v.text_box("time", if active { "" } else { n.when }, .Fixed(gap), .Fixed(26.0), label(mut v, clamp(v.width() * 0.01, 13.0, 16.0), REG, p.quiet))
+            }
+            v.col("content", ui.Box { gap: 3.0 }) { v =>
+                if !n.title.value.is_empty() || n.editing_title {
+                    let st = label(mut v, n.size + 1.0, BOLD, p.text)
+                    v.text_field("title", "Title", n.title, ui.FieldSpec { h: .Fixed(n.size * 1.55), style: st }) { move change => Msg.Title { i, change: move change } }
+                }
+                writing(s, n, i, mut v, p)
+            }
+        }
+    }
+}
+
+fn notes(s: App, mut v: ui.View<Msg>, p: Palette) {
+    let w = v.width()
+    let h = v.height()
+    let query = std.text.lower(s.find.value.trim())
+    v.row("bar", ui.Box { h: .Fixed(if h < 560.0 { 48.0 } else { clamp(h * 0.074, 60.0, 84.0) }), gap: 10.0, align: .Center }) { v =>
+        if s.removed is .Some(_) {
+            if w >= 750.0 { v.text("gone", "Note deleted", label(mut v, 15.0, REG, p.text)) }
+            button(mut v, "undo", "Undo", 15.0, 4.0, p.text, ui.Color.clear(), p, .Undo)
+        }
+        v.col("glass", ui.Box.fixed(17.0, 18.0)) { v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(2.0, 2.0, 11.0, 11.0), radius: 5.5, border_w: 1.4, border_color: p.text, fill: ui.Color.clear() })
+            for k in 0u64..5u64 {
+                let x = 11.0 + k.to_f32()
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, x, 1.7, 1.7), fill: p.text })
+            }
+        }
+        v.stack("find", ui.Box { h: .Fixed(30.0) }) { v =>
+            if s.find.value.is_empty() { v.text_box("hint", "Search notes", .Fill, .Fixed(30.0), label(mut v, 15.0, REG, if s.dark { p.quiet } else { p.text })) }
+            v.text_field("field", "Search notes", s.find, ui.FieldSpec { h: .Fixed(30.0), style: label(mut v, 15.0, REG, p.text) }) { move change => Msg.Find(move change) }
+        }
+        button(mut v, "fresh", "+   New note", 16.0, 15.0, p.paper, p.text, p, .Fresh)
+    }
+    if !s.saved { v.text_box("error", "Couldn’t save your notes", .Fill, .Fixed(30.0), label(mut v, 15.0, BOLD, p.text)) }
+    let paper = v.style(ui.Style { bg: .Some(p.paper), radius: 14.0, clip_children: true })
+    v.col("paper", ui.Box { h: .Fill, style: paper, pad: ui.Insets.xy(inset(w), 0.0) }) { v =>
+        v.scroll("stream", ui.Box.fill()) { v =>
+            let shown: u64 = 0
+            for j in 0..s.notes.len() {
+                let i = s.notes.len() - j - 1
+                let n = s.notes[i]
+                if n.deleted { continue }
+                if !query.is_empty() && !std.text.lower(n.doc.text()).contains(query) && !std.text.lower(n.title.value).contains(query) { continue }
+                if shown > 0 {
+                    let st = v.style(ui.Style { bg: .Some(p.line) })
+                    v.rect("rule$i", ui.Box { h: .Fixed(1.0), style: st })
+                }
+                entry(s, i, mut v, p)
+                shown += 1
+            }
+            if shown == 0 && !query.is_empty() { v.text_box("none", "No notes found", .Fill, .Fixed(34.0), label(mut v, 17.0, REG, p.quiet)) }
+        }
+    }
+    v.spacer("bottom", .Fill, .Fixed(clamp(h * 0.035, 14.0, 44.0)))
+}

@@ -1,0 +1,259 @@
+namespace window.settings
+
+fn panel(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(p.paper), border: .Some(p.line), border_w: 1.0, radius: 16.0 })
+}
+
+fn toggle(mut v: ui.View<Msg>, key: str, on: bool, p: Palette, enabled: bool = true) {
+    let track = v.style(ui.Style { radius: 11.0, bg: .Some(if on { p.accent } else { p.quiet }) })
+    v.row(key, ui.Box { w: .Fixed(36.0), h: .Fixed(21.0), style: track, align: .Center,
+        pad: ui.Insets.xy(3.0, 0.0), justify: if on { .End } else { .Start } }) { v =>
+        let knob = v.style(ui.Style { radius: 7.5, bg: .Some(if on { p.paper } else { ink(0xffffff) }) })
+        v.rect("knob", ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), style: knob })
+    }
+    if enabled { v.on_click(.Set { change: key.clone(), to: "", on: !on }) }
+}
+
+fn preferences(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32) {
+    let w = v.width()
+    let free = v.height() - (if v.width() <= 680.0 { 86.0 } else { clamp(v.height() * 0.09, 66.0, 104.0) })
+    let name = match s.page { .Recorder => "recorder", .Words => "words", .Models => "models", _ => "sounds" }
+    v.scroll(name, ui.Box.fill()) { v =>
+        v.col("content", ui.Box { min_h: free, align: .Center, justify: .Center, pad: ui.Insets.xy(0.0, 10.0) }) { v =>
+            match s.page {
+                .Notes => ()
+                .Recorder => recorder(s, now, mut v, p, width, free)
+                .Words => words(s, now, mut v, p, std.num.min<f32>(width, 1640.0))
+                .Models => models(now, mut v, p, std.num.min<f32>(width, clamp(w * 0.64, 590.0, 880.0)))
+                .Sounds => sounds(s, now, mut v, p, width)
+            }
+        }
+    }
+}
+
+fn speed(mut v: ui.View<Msg>, ms: u64, p: Palette) {
+    let w = v.width()
+    if ms == 0 { return }
+    let tenths = (ms + 50) / 100
+    v.text("speed", "${tenths / 10}.${tenths % 10} s", label(mut v, clamp(w * 0.0125, 15.0, 20.0), REG, p.accent))
+}
+
+fn models(now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32) {
+    let w = v.width()
+    let h = clamp(v.height() * 0.1, 55.0, 126.0)
+    let head = label(mut v, clamp(w * 0.0125, 15.0, 20.0), BOLD, p.text)
+    let size = clamp(v.width() * 0.02, 16.0, 30.0)
+    let style = label(mut v, size, REG, p.text)
+    v.col("list", ui.Box { w: .Fixed(width), style: panel(mut v, p), pad: ui.Insets.xy(clamp(v.width() * 0.03, 18.0, 54.0), 0.0) }) { v =>
+        v.row("header", ui.Box { h: .Fixed(h), align: .Center, justify: .SpaceBetween }) { v =>
+            v.text("speech", "Speech", head)
+            v.text("last", "Last run", head)
+        }
+        for i in 0..now.speech.len() {
+            let m = now.speech[i]
+            v.col_ix(i, ui.Box {}) { v =>
+                rule(mut v, p)
+                v.row("model", ui.Box { h: .Fixed(h), align: .Center, gap: 12.0 }) { v =>
+                    let radio = v.style(ui.Style { radius: 9.0, border_w: if m.on { 5.0 } else { 1.0 }, border: .Some(if m.on { p.accent } else { p.quiet }) })
+                    v.rect("radio", ui.Box { w: .Fixed(17.0), h: .Fixed(17.0), style: radio })
+                    v.text_box("name", m.name, .Fill, .Fixed(size * 1.6), style)
+                    if m.on { speed(mut v, now.speech_ms, p) }
+                }
+                v.on_click(.Set { change: "speech", to: m.file.clone(), on: true })
+            }
+        }
+        rule(mut v, p)
+        v.row("clean", ui.Box { h: .Fixed(h), align: .Center, justify: .SpaceBetween }) { v =>
+            v.text("label", "Clean up my words", head)
+            toggle(mut v, "cleanup", now.cleanup.on, p)
+        }
+        v.row("cleanup", ui.Box { h: .Fixed(h), align: .Center, gap: 12.0 }) { v =>
+            v.text_box("name", now.cleanup.name, .Fill, .Fixed(size * 1.6), style)
+            if now.cleanup.on { speed(mut v, now.cleanup_ms, p) } else { v.text("off", "Off", head) }
+        }
+    }
+}
+
+fn word_group(now: Settings, mine: bool, mut v: ui.View<Msg>, p: Palette, width: f32) {
+    let count: u64 = 0
+    for item in now.words { if item.mine == mine { count += 1 } }
+    if count == 0 { return }
+    let size = clamp(v.width() * 0.0144, 16.0, 24.0)
+    let cols = (width / (size * 7.5)).to_u64()
+    let cell = width / cols.to_f32()
+    let at: u64 = 0
+    v.col(if mine { "mine" } else { "learnt" }, ui.Box { gap: 6.0 }) { v =>
+        v.text("heading", if mine { "Added by you" } else { "Learned from chats" }, label(mut v, size, BOLD, p.accent))
+        for row in 0..((count + cols - 1) / cols) {
+            v.row_ix(row, ui.Box {}) { v =>
+                let used: u64 = 0
+                while used < cols && at < now.words.len() {
+                    let item = now.words[at]
+                    at += 1
+                    if item.mine != mine { continue }
+                    let font = ui.Font.sized(size, REG)
+                    let span = std.num.min<f32>(cell - 7.0, v.measure_text(item.text, font))
+                    v.col_ix(used, ui.Box { w: .Fixed(cell), h: .Fixed(size * 1.8) }) { v =>
+                        if !item.on {
+                            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, size * 0.92, span, 1.4), fill: p.quiet })
+                        }
+                        v.text_box("word", item.text, .Fixed(cell - 7.0), .Fixed(size * 1.8), label(mut v, size, REG, if item.on { p.text } else { p.quiet }))
+                    }
+                    v.on_click(.Set { change: "word", to: item.text.clone(), on: !item.on })
+                    used += 1
+                }
+            }
+        }
+    }
+}
+
+fn learn(now: Settings, mut v: ui.View<Msg>, p: Palette) {
+    v.text("learn-label", "Learn from chats", label(mut v, 16.0, REG, p.text))
+    toggle(mut v, "learn", now.learn, p)
+}
+
+fn words(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32) {
+    let pad = clamp(v.width() * 0.03, 18.0, 48.0)
+    let small = width < 620.0
+    let size = clamp(v.width() * 0.02, 21.0, 32.0)
+    v.col("words", ui.Box { w: .Fixed(width), style: panel(mut v, p), pad: ui.Insets.xy(pad, pad), gap: 18.0 }) { v =>
+        v.row("add", ui.Box { gap: 14.0, align: .Center }) { v =>
+            v.stack("entry", ui.Box { h: .Fixed(size * 1.6) }) { v =>
+                if s.word.value.is_empty() { v.text_box("hint", "Add a word", .Fill, .Fixed(size * 1.6), label(mut v, size, REG, p.quiet)) }
+                v.text_field("word", "Add a word", s.word, ui.FieldSpec { h: .Fixed(size * 1.6), style: label(mut v, size, REG, p.text) }) { move change => Msg.Typed { change: move change } }
+                v.on_key(.Enter, ui.Mods {}, .Add)
+            }
+            button(mut v, "add", "Add", 16.0, 18.0, p.paper, p.accent, p, .Add)
+            if !small { learn(now, mut v, p) }
+        }
+        if small { v.row("learn", ui.Box { align: .Center, justify: .SpaceBetween }) { v => learn(now, mut v, p) } }
+        rule(mut v, p)
+        if now.words.is_empty() { v.text("none", "No words yet", label(mut v, size, REG, p.text)) }
+        word_group(now, true, mut v, p, width - 2.0 * pad)
+        word_group(now, false, mut v, p, width - 2.0 * pad)
+        v.col("screen", ui.Box { gap: 12.0 }) { v =>
+            rule(mut v, p)
+            v.row("look", ui.Box { gap: 10.0, align: .Center }) { v =>
+                v.text("name", "Use words on screen", label(mut v, 16.0, BOLD, p.text))
+                v.text("experiment", "Experimental", label(mut v, 14.0, REG, p.accent))
+                v.spacer("push", .Fill, .Fixed(1.0))
+                if now.can_look { toggle(mut v, "look", now.look, p) }
+            }
+            let help = if now.can_look { "Reads the window you’re dictating into, only on this computer. It can get words wrong, and might not skip every private value." } else { "Needs its own model. See the README for setup." }
+            v.text_box("help", help, .Fill, .Fixed(if small { 82.0 } else { 56.0 }), label(mut v, 15.0, REG, p.quiet))
+        }
+    }
+}
+
+struct Choice { label: str, value: str }
+
+fn choices(mut v: ui.View<Msg>, key: str, now: str, options: Vec<Choice>, p: Palette, size: f32) {
+    v.row(key, ui.Box { w: .Hug, gap: 5.0 }) { v =>
+        for c in options {
+            let selected = c.value == now
+            let st = v.style(ui.Style {
+                bg: .Some(if selected { p.accent } else { ui.Color.clear() }),
+                hover_bg: .Some(if selected { p.accent } else { p.hover }),
+                border_w: 1.0, border: .Some(if selected { p.accent } else { p.line }),
+                color: .Some(if selected { p.paper } else { p.text }),
+                font: ui.Font.sized(size, REG), radius: 8.0, pad: ui.Insets.xy(size * 0.75, 7.0)
+            })
+            v.button_box(c.value, c.label, .Hug, .Fixed(size + 26.0), st, .Set { change: key.clone(), to: c.value.clone(), on: true })
+        }
+    }
+}
+
+fn sounds(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32) {
+    let wide = width >= 1120.0 || (width > 880.0 && v.height() < 600.0)
+    let size = clamp(v.width() * 0.012, 15.0, 19.0)
+    let spot = now.can_spot && now.spot
+    let names = ["kablow", "whoosh", "bonk"]
+    let phrases = ["Then it went", "The doors went", "It landed with a"]
+    let name = names[s.noise]
+    let phrase = phrases[s.noise]
+    let tone: [u32; 3] = if s.dark { [0xffad69, 0x7fcfff, 0xff90dc] } else { [0x9f3900, 0x074b9f, 0x9b1463] }
+    let box = ui.Box { w: .Fixed(width), align: .Center, gap: if wide { width * 0.04 } else { 28.0 } }
+    let group = if wide { v.open_row("layout", box) } else { v.open_col("layout", box) }
+    let sample = if wide { width * 0.48 } else { std.num.min<f32>(width, clamp(v.width() * 0.62, 420.0, 840.0)) }
+    let font = std.num.min<f32>(sample / 15.0, 46.0)
+    v.col("sample", ui.Box { w: .Fixed(sample), style: panel(mut v, p), pad: ui.Insets.xy(sample * 0.06, 26.0), gap: 42.0 }) { v =>
+        v.text_box("phrase", if spot && now.write != "nothing" { "$phrase [$name]" } else { phrase.clone() },
+            .Fill, .Fixed(font * 1.6), label(mut v, font, REG, p.text))
+        if spot && now.write == "clip" { v.text("clip", "$name.wav", label(mut v, size, BOLD, ink(tone[s.noise]))) }
+    }
+    let controls = if wide { width * 0.48 } else { std.num.min<f32>(width, 680.0) }
+    v.col("controls", ui.Box { w: .Fixed(controls), gap: 14.0, align: .Center }) { v =>
+        v.row("names", ui.Box { w: .Hug, gap: 8.0, pad: ui.Insets.xy(9.0, 5.0), style: panel(mut v, p) }) { v =>
+            for k in 0u64..3u64 {
+                button(mut v, names[k], "[${names[k]}]", clamp(controls * 0.036, 16.0, 24.0), 9.0, ink(tone[k]), if s.noise == k { p.hover } else { ui.Color.clear() }, p, .Noise(k))
+            }
+        }
+        v.col("settings", ui.Box { style: panel(mut v, p), gap: 12.0, pad: ui.Insets.xy(20.0, 20.0) }) { v =>
+            v.row("spot", ui.Box { align: .Center, justify: .SpaceBetween }) { v =>
+                v.text("label", "Spot sounds I make", label(mut v, size, BOLD, p.text))
+                toggle(mut v, "spot", spot, p, now.can_spot)
+            }
+            let small = label(mut v, 14.0, REG, p.quiet)
+            if !now.can_spot { v.text("missing", "The sound model isn’t installed.", small) }
+            v.text("memory", "Off saves about 575 MB of memory while you dictate.", small)
+            if spot {
+                rule(mut v, p)
+                let row = if controls < 540.0 { v.open_col("format", ui.Box { gap: 8.0 }) } else { v.open_row("format", ui.Box { align: .Center, justify: .SpaceBetween }) }
+                v.text("label", "Write it as", label(mut v, size, REG, p.text))
+                choices(mut v, "write", now.write, [Choice { label: "The sound", value: "clip" }, Choice { label: "[kablow]", value: "tag" }, Choice { label: "Nothing", value: "nothing" }], p, 15.0)
+                v.end(move row)
+            }
+        }
+    }
+    v.end(move group)
+}
+
+fn recorder(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32, free: f32) {
+    let small = width < 735.0
+    let split = now.place == "window" && width < 1010.0
+    let size = clamp(width * 0.012, 15.0, 22.0)
+    let head = label(mut v, size, REG, if s.dark { p.quiet } else { p.text })
+    let lines: f32 = if small { if split { 3.0 } else { 2.0 } } else if split { 2.0 } else { 1.0 }
+    let high = std.num.max<f32>(200.0, free - lines * (size * 2.0 + 64.0) - 60.0)
+    s.demo.draw(mut v, width, high, p.text, REG)
+    rule(mut v, p)
+    v.spacer("gap", .Fill, .Fixed(18.0))
+    let group = v.open_row("where", ui.Box { gap: 20.0, align: .End })
+    v.col("place", ui.Box { w: .Hug, gap: 9.0 }) { v =>
+        v.text("label", "Words appear", head)
+        choices(mut v, "place", now.place, [Choice { label: "At my cursor", value: "cursor" }, Choice { label: "In a window", value: "window" }], p, size)
+    }
+    if small {
+        v.end(move group)
+        v.spacer("before-size", .Fill, .Fixed(14.0))
+        group = v.open_row("size-row", ui.Box { gap: 20.0, align: .End })
+    }
+    v.col("size", ui.Box { w: .Hug, gap: 9.0 }) { v =>
+        v.text("label", "Silk size", head)
+        choices(mut v, "size", now.size, [Choice { label: "Small", value: "small" }, Choice { label: "Medium", value: "medium" }, Choice { label: "Large", value: "large" }], p, size)
+    }
+    if split {
+        v.end(move group)
+        v.spacer("before-position", .Fill, .Fixed(14.0))
+        group = v.open_row("position-row", ui.Box { gap: 20.0, align: .End })
+    }
+    if now.place == "window" {
+        v.col("position", ui.Box { w: .Hug, gap: 8.0 }) { v =>
+            v.text("label", "Position", head)
+            let positions = ["top-left", "top", "top-right", "bottom-left", "bottom", "bottom-right"]
+            for row in 0u64..2u64 {
+                v.row_ix(row, ui.Box { w: .Hug, gap: 5.0 }) { v =>
+                    for j in 0u64..3u64 {
+                        let pos = positions[row * 3 + j]
+                        let st = v.style(ui.Style { radius: 4.0, bg: .Some(if now.position == pos { p.accent } else { p.quiet }) })
+                        v.rect(pos, ui.Box { w: .Fixed(36.0), h: .Fixed(17.0), style: st })
+                        v.on_click(.Set { change: "position", to: pos.clone(), on: true })
+                    }
+                }
+            }
+        }
+    }
+    v.spacer("push", .Fill, .Fixed(1.0))
+    button(mut v, "replay", "Replay", size, 12.0, p.text, ui.Color.clear(), p, .Replay)
+    v.end(move group)
+}
