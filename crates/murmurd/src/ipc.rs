@@ -2,7 +2,7 @@
 
 use anyhow::{bail, Result};
 use murmur_core::ipc::{Command, Event};
-use std::path::Path;
+use std::{collections::VecDeque, path::Path, sync::Mutex};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
@@ -30,17 +30,28 @@ impl State {
     }
 }
 
+/// A command, and the way to answer whoever sent it.
+#[derive(Debug)]
+pub struct Request {
+    pub command: Command,
+    pub reply: Reply,
+}
+
+pub type Reply = mpsc::UnboundedSender<Event>;
+
 pub struct IpcServer {
     events: broadcast::Sender<Event>,
     state: watch::Sender<State>,
-    commands: mpsc::Sender<Command>,
+    speed: Mutex<Option<Event>>,
+    commands: mpsc::Sender<Request>,
 }
 
 impl IpcServer {
-    pub fn new(commands: mpsc::Sender<Command>) -> Self {
+    pub fn new(commands: mpsc::Sender<Request>) -> Self {
         Self {
             events: broadcast::channel(64).0,
             state: watch::channel(State::default()).0,
+            speed: Mutex::new(None),
             commands,
         }
     }
@@ -61,7 +72,8 @@ impl IpcServer {
             match listener.accept().await {
                 Ok((stream, _)) => {
                     let events = self.events.subscribe();
-                    let first = self.state.borrow().event();
+                    let mut first = vec![self.state.borrow().event()];
+                    first.extend(self.speed.lock().unwrap().clone());
                     tokio::spawn(client(stream, first, events, self.commands.clone()));
                 }
                 Err(error) => tracing::warn!("could not accept a client: {error}"),
@@ -94,6 +106,20 @@ impl IpcServer {
         self.send(self.state.borrow().event());
     }
 
+    pub fn set_speed(&self, speech_ms: u64, cleanup_ms: u64) {
+        let speed = Event::Speed {
+            speech_ms,
+            cleanup_ms,
+        };
+        *self.speed.lock().unwrap() = Some(speed.clone());
+        self.send(speed);
+    }
+
+    /// The old timings say nothing about a new model.
+    pub fn forget_speed(&self) {
+        *self.speed.lock().unwrap() = None;
+    }
+
     pub fn send(&self, event: Event) {
         // Fails only when no client is connected.
         let _ = self.events.send(event);
@@ -109,18 +135,19 @@ impl IpcServer {
 
 async fn client(
     stream: UnixStream,
-    first: Event,
+    first: Vec<Event>,
     mut events: broadcast::Receiver<Event>,
-    commands: mpsc::Sender<Command>,
+    commands: mpsc::Sender<Request>,
 ) {
     let (reader, mut writer) = stream.into_split();
     let mut lines = BufReader::new(reader).lines();
-    let mut next = Some(first);
+    let mut next = VecDeque::from(first);
+    let (reply, mut replies) = mpsc::unbounded_channel();
     // `murmur start` sends its command and leaves without reading any events,
     // so a failed write must not stop us reading what it said.
     let mut listening = true;
     loop {
-        if let Some(event) = next.take() {
+        while let Some(event) = next.pop_front() {
             let Ok(mut line) = serde_json::to_string(&event) else {
                 continue;
             };
@@ -129,15 +156,19 @@ async fn client(
         }
         tokio::select! {
             event = events.recv(), if listening => match event {
-                Ok(event) => next = Some(event),
+                // What you're saying is only for the recorder window.
+                Ok(Event::Words { .. }) => {}
+                Ok(event) => next.push_back(event),
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => return,
             },
+            Some(answer) = replies.recv(), if listening => next.push_back(answer),
             line = lines.next_line() => {
                 let Ok(Some(line)) = line else { return };
                 match serde_json::from_str(&line) {
                     Ok(command) => {
-                        if commands.send(command).await.is_err() {
+                        let reply = reply.clone();
+                        if commands.send(Request { command, reply }).await.is_err() {
                             return;
                         }
                     }
@@ -161,7 +192,41 @@ mod tests {
         sender.write_all(b"{\"cmd\":\"start\"}\n").unwrap();
         drop(sender);
         daemon.set_nonblocking(true).unwrap();
-        client(UnixStream::from_std(daemon).unwrap(), Event::Idle, rx, tx).await;
-        assert_eq!(commands.recv().await, Some(Command::Start));
+        client(
+            UnixStream::from_std(daemon).unwrap(),
+            vec![Event::Idle],
+            rx,
+            tx,
+        )
+        .await;
+        assert_eq!(commands.recv().await.unwrap().command, Command::Start);
+    }
+
+    #[tokio::test]
+    async fn only_the_client_that_asked_gets_the_words() {
+        let (tx, mut commands) = mpsc::channel(1);
+        let events = broadcast::channel(8).0;
+        let connect = || {
+            let (near, far) = UnixStream::pair().unwrap();
+            tokio::spawn(client(far, Vec::new(), events.subscribe(), tx.clone()));
+            BufReader::new(near).lines()
+        };
+        let (mut asker, mut other) = (connect(), connect());
+        let ask = b"{\"cmd\":\"transcribe\",\"path\":\"/a.wav\"}\n";
+        asker.get_mut().get_mut().write_all(ask).await.unwrap();
+        let text = String::from("private");
+        let answer = Event::Recovered { text, left: 0 };
+        let request = commands.recv().await.unwrap();
+        request.reply.send(answer.clone()).unwrap();
+        let line = asker.next_line().await.unwrap().unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&line).unwrap(), answer);
+
+        let text = String::from("private");
+        events.send(Event::Words { text }).unwrap();
+        events.send(Event::Idle).unwrap();
+        for client in [&mut asker, &mut other] {
+            let line = client.next_line().await.unwrap().unwrap();
+            assert_eq!(serde_json::from_str::<Event>(&line).unwrap(), Event::Idle);
+        }
     }
 }

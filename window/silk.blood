@@ -29,7 +29,7 @@ pub struct Silk {
     light: buf<f32>
     /// The picture is the panel plus a margin for its shadow.
     margin: u64
-    glass: buf<f32>
+    ink: buf<f32>
     pixels: buf<u8>
     target: [f32; 5] = [0.0; 5]
     /// Smoothed twice, so ribbons bend instead of kinking.
@@ -39,6 +39,13 @@ pub struct Silk {
     head: u64 = 0u64
     /// 0 while listening, 1 while transcribing.
     calm: f32 = 0.0
+    /// Where the ribbons run and how tall they get, in pixels.
+    band: f32
+    middle: f32
+    /// How far the ribbons have moved up to make room for words, 0 to 1.
+    raised: f32 = 0.0
+    /// Trails behind something at its right edge, instead of being centred.
+    tail: bool = false
 }
 
 /// Sizes are in pixels. The picture is `margin` bigger than the panel on every side.
@@ -46,8 +53,25 @@ pub fn Silk.new(w: u64, h: u64, margin: u64, scale: f32) -> Silk {
     let all = (w + 2u64 * margin) * (h + 2u64 * margin) * 4u64
     Silk {
         w, h, margin, light: std.buf.filled<f32>(w * h * 3u64, 0.0),
-        glass: window.glass.paint(w, h, margin, scale), pixels: std.buf.filled<u8>(all, 0u8)
+        ink: window.ink.paint(w, h, margin, scale), pixels: std.buf.filled<u8>(all, 0u8),
+        band: h.to_f32() * 0.60, middle: h.to_f32() / 2.0
     }
+}
+
+/// Only the ribbons, on nothing.
+pub fn Silk.bare(w: u64, h: u64) -> Silk {
+    Silk {
+        w, h, margin: 0u64, light: std.buf.filled<f32>(w * h * 3u64, 0.0),
+        ink: std.buf.filled<f32>(w * h * 4u64, 0.0), pixels: std.buf.filled<u8>(w * h * 4u64, 0u8),
+        band: h.to_f32(), middle: h.to_f32() / 2.0
+    }
+}
+
+/// Like `bare`, trailing behind a text cursor at its right edge.
+pub fn Silk.trailing(w: u64, h: u64) -> Silk {
+    let s = Silk.bare(w, h)
+    s.tail = true
+    s
 }
 
 pub fn Silk.width(s: Silk) -> u64 { s.w + 2u64 * s.margin }
@@ -68,7 +92,9 @@ pub fn Silk.hear(mut s: Silk, bands: [f32]) {
 }
 
 /// Moves on one frame and draws it. `t` is in seconds.
-pub fn Silk.draw(mut s: Silk, t: f32, calm: bool) {
+pub fn Silk.draw(mut s: Silk, t: f32, calm: bool, words: bool) {
+    s.raised += ((if words { 1.0 } else { 0.0 }) - s.raised) * 0.14
+    s.middle = s.h.to_f32() * (0.5 - 0.19 * s.raised)
     s.calm += ((if calm { 1.0 } else { 0.0 }) - s.calm) * 0.12
     s.head = (s.head + 1u64) % HISTORY
     for i in 0u64..RIBBONS {
@@ -88,11 +114,11 @@ pub fn Silk.draw(mut s: Silk, t: f32, calm: bool) {
                 let q = ((y - s.margin) * s.w + x - s.margin) * 3u64
                 for c in 0u64..3u64 { light[c] = clamp01(s.light[q + c]) }
             }
-            // Light covers the glass as much as it is bright, so it shows on white too.
+            // Light covers the ink as much as it is bright, so it shows on white too.
             let over = std.num.max<f32>(light[0], std.num.max<f32>(light[1], light[2]))
-            let alpha = over + s.glass[p + 3u64] * (1.0 - over)
+            let alpha = over + s.ink[p + 3u64] * (1.0 - over)
             for c in 0u64..3u64 {
-                let sum = light[c] + s.glass[p + c] * (1.0 - over)
+                let sum = light[c] + s.ink[p + c] * (1.0 - over)
                 s.pixels[p + c] = if alpha > 0.0 { (clamp01(sum / alpha) * 255.0).to_u8() } else { 0u8 }
             }
             s.pixels[p + 3u64] = (clamp01(alpha) * 255.0).to_u8()
@@ -103,8 +129,9 @@ pub fn Silk.draw(mut s: Silk, t: f32, calm: bool) {
 priv fn ribbon(mut s: Silk, i: u64, t: f32) {
     let rb = RIBBON[i]
     let w = s.w.to_f32()
-    let mid = s.h.to_f32() / 2.0
-    let scale = s.h.to_f32() / 150.0
+    let mid = s.middle
+    let room = s.band / 2.0
+    let scale = s.band / 100.0
     let last_y: [f32; 20] = [mid; 20]
     let sin_twist: [f32; 20] = [0.0; 20]
     let cos_twist: [f32; 20] = [0.0; 20]
@@ -115,7 +142,11 @@ priv fn ribbon(mut s: Silk, i: u64, t: f32) {
     }
     for x in 0u64..s.w {
         let u = x.to_f32() / w
-        let ends = std.f32.sin(u * TAU / 2.0)
+        let back = 1.0 - u
+        let rise = clamp01(back / 0.3)
+        let ends = if s.tail {
+            std.f32.sqrt(rise * rise * (3.0 - 2.0 * rise)) * std.f32.sqrt(std.f32.sqrt(u))
+        } else { std.f32.sin(u * TAU / 2.0) }
         // Distance from the middle, rounded off so the two halves meet smoothly.
         let side = (u - 0.5) * 2.0
         let out = (std.f32.sqrt(side * side + 0.02) - 0.1414) * 50.0
@@ -127,9 +158,9 @@ priv fn ribbon(mut s: Silk, i: u64, t: f32) {
         // Always a little alive, so silence still looks like listening.
         let push = (0.07 + loud * 1.25) * (1.0 - s.calm * 0.55) * rb.height
         // Levels off near the edge, so shouting never clips.
-        let reach = ends * ends * mid * 0.86 * (1.0 - std.f32.exp(0.0 - push * 1.5))
+        let reach = ends * ends * room * 0.92 * (1.0 - std.f32.exp(0.0 - push * 1.5))
         // Quiet ribbons lie on top of each other, which would add up to white.
-        let spread = 0.16 + 0.84 * clamp01(reach / (mid * 0.5))
+        let spread = 0.16 + 0.84 * clamp01(reach / (room * 0.5))
         let angle = u * TAU * rb.turns + t * (1.5 + rb.phase * 0.08) + rb.phase
         let sine = std.f32.sin(angle)
         let cosine = std.f32.cos(angle)

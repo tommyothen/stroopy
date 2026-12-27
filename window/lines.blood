@@ -1,0 +1,32 @@
+/// Fits live words into two lines.
+namespace window.lines
+
+/// Words further back than this can't be on screen, so they aren't laid out.
+const RECENT: u64 = 64u64
+
+/// Wraps from the start, so words stay put as more arrive, and returns the last two lines.
+pub fn last_two<Msg>(words: Vec<str>, wide: f32, font: ui.Font, mut v: ui.View<Msg>) -> (str, str) {
+    let above = ""
+    let last = ""
+    let used: f32 = 0.0
+    let space = v.measure_text("a b", font) - v.measure_text("ab", font)
+    let n = words.len()
+    let from = if n > 2u64 * RECENT { (n / RECENT - 1u64) * RECENT } else { 0u64 }
+    for i in from..n {
+        let width = v.measure_text(words[i], font)
+        if last.is_empty() {
+            last = words[i].clone()
+            used = width
+        } else if used + space + width > wide {
+            above = move last
+            last = words[i].clone()
+            used = width
+        } else {
+            last = "${last} ${words[i]}"
+            used += space + width
+        }
+    }
+    // One line on its own sits on the top row, where the next one will push it from.
+    if above.is_empty() { return (last, "") }
+    (above, last)
+}

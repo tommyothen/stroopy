@@ -176,7 +176,7 @@ impl Vocabulary {
     }
 }
 
-pub(crate) fn is_common(word: &str) -> bool {
+pub fn is_common(word: &str) -> bool {
     // One letter is never a name.
     word.len() < 2 || COMMON.contains(word) || COMMON.contains(word.to_lowercase().as_str())
 }
@@ -197,7 +197,7 @@ fn is_plural(a: &str, b: &str) -> bool {
 }
 
 /// Letters and digits only, in lower case.
-pub(crate) fn key(text: &str) -> String {
+pub fn key(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)

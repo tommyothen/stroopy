@@ -1,0 +1,180 @@
+/// The little screen at the top of the Recorder page. It acts out one sentence
+/// with the current settings, then holds still.
+namespace window.demo
+
+pub const W: f32 = 588.0
+pub const H: f32 = 264.0
+const SECS: f32 = 3.4
+/// Real sizes would look tiny or huge here.
+const SCALE: f32 = 0.72
+const MARGIN: f32 = 28.0
+
+pub struct Demo {
+    scale: f32
+    sky: ui.ImageId = ui.ImageId.none()
+    silk: window.silk.Silk
+    image: ui.ImageId = ui.ImageId.none()
+    in_recorder: bool = false
+    size: f32 = 1.0
+    position: str = "bottom"
+    started: f32 = 0.0
+    running: bool = false
+    words: Vec<str> = Vec.new<str>()
+    /// Letters the silk has caught up with.
+    reached: f32 = 0.0
+}
+
+pub fn Demo.new(scale: f32) -> Demo { Demo { scale, silk: window.silk.Silk.bare(8u64, 8u64) } }
+
+/// Plays from the start with these settings.
+pub fn Demo.play(mut d: Demo, t: f32, in_recorder: bool, size: str, position: str) {
+    d.in_recorder = in_recorder
+    d.size = if size == "large" { 1.7 } else if size == "medium" { 1.3 } else { 1.0 }
+    d.position = position.clone()
+    d.started = t
+    d.running = true
+    d.words = Vec.new<str>()
+    d.reached = 0.0
+    let s = d.scale
+    d.silk = if in_recorder {
+        let k = d.size * SCALE * s
+        window.silk.Silk.new((316.0 * k).to_u64(), (112.0 * k).to_u64(), (MARGIN * s).to_u64(), s)
+    } else {
+        let (w, h) = under(d.size)
+        window.silk.Silk.trailing((w * s).to_u64(), (h * s).to_u64())
+    }
+}
+
+/// Size of the silk under the cursor.
+priv fn under(size: f32) -> (f32, f32) {
+    if size > 1.5 { (270.0, 44.0) } else if size > 1.1 { (235.0, 34.0) } else { (200.0, 26.0) }
+}
+
+/// Moves on one frame. The last frame stays on show.
+pub fn Demo.step(mut d: Demo, mut sh: ui.Window, t: f32) needs { ui.WindowHost } {
+    if d.sky == ui.ImageId.none() {
+        let (w, h) = ((W * d.scale).to_u64(), (H * d.scale).to_u64())
+        d.sky = sh.replace_image(d.sky, sky(w, h, 10.0 * d.scale).view_of(), w, h)
+    }
+    let at = t - d.started
+    if at >= SECS { d.running = false }
+    let bands: Vec<f32> = Vec.with_capacity<f32>(5u64)
+    for i in 0u64..5u64 {
+        let k = i.to_f32()
+        let beat = std.f32.sin(at * (7.0 + k) + k) * std.f32.sin(at * 2.3 + k * 0.6)
+        bands.push(0.52 + 0.42 * std.f32.abs(beat))
+    }
+    d.silk.hear(bands.view_of())
+    let said = ((at - 0.4) * 3.2).to_i64()
+    let all = "Whenever you hit, the screen should shake".split(" ")
+    let words = Vec.new<str>()
+    for i in 0u64..all.len() { if i.to_i64() < said { words.push(all[i].clone()) } }
+    d.words = move words
+    d.reached += (joined(d.words).len().to_f32() - d.reached) * 0.1
+    d.silk.draw(at + 2.0, false, d.words.len() > 0u64)
+    d.image = sh.replace_image(d.image, d.silk.pixels.view_of(), d.silk.width(), d.silk.height())
+}
+
+pub fn Demo.draw<Msg>(d: Demo, mut v: ui.View<Msg>) {
+    let white = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+    v.stack("demo", ui.Box.fixed(W, H)) { v =>
+        v.image("sky", ui.Size { w: W, h: H }, d.sky)
+        v.col("app", at(58.0, 34.0)) { v =>
+            let window_st = v.style(ui.Style {
+                bg: .Some(ui.Color.srgb(10u8, 11u8, 15u8, 1.0)), pad: ui.Insets.xy(20.0, 15.0),
+                radii: .Some(ui.CornerRadii { tl: 10.0, tr: 10.0 }),
+            })
+            v.col("window", ui.Box { w: .Fixed(W - 116.0), h: .Fixed(H - 34.0), gap: 14.0, style: window_st }) { v =>
+                let grey = v.style(ui.Style { color: .Some(ui.Color.srgb(143u8, 149u8, 163u8, 1.0)), font: ui.Font.sized(13.0, 0u8) })
+                v.text("title", "New message", grey)
+                let box_st = v.style(ui.Style {
+                    border_w: 1.0, border: .Some(ui.Color.srgb(44u8, 48u8, 59u8, 1.0)), radius: 9.0,
+                    pad: ui.Insets.xy(14.0, 13.0), bg: .Some(ui.Color.srgb(13u8, 14u8, 19u8, 1.0))
+                })
+                v.stack("box", ui.Box { h: .Fixed(112.0), style: box_st }) { v => typed(d, mut v, white) }
+            }
+        }
+        if d.in_recorder { panel(d, mut v, white) }
+    }
+}
+
+/// What the text box holds: words with a line under them, the cursor and the silk.
+priv fn typed<Msg>(d: Demo, mut v: ui.View<Msg>, white: ui.Color) {
+    let font = ui.Font.sized(15.0, 0u8)
+    let text = if d.in_recorder { "" } else { joined(d.words) }
+    let end = if text.is_empty() { 0.0 } else { v.measure_text(text, font) }
+    v.text_box("typed", text, .Fill, .Fixed(21.0), v.style(ui.Style { color: .Some(white), font }))
+    let line = v.style(ui.Style { bg: .Some(ui.Color.srgb(150u8, 156u8, 170u8, 1.0)) })
+    let caret = v.style(ui.Style { bg: .Some(white) })
+    v.col("line-at", at(0.0, 21.0)) { v => v.rect("line", ui.Box { w: .Fixed(end), h: .Fixed(1.0), style: line }) }
+    v.col("caret-at", at(end + 1.5, 1.0)) { v => v.rect("caret", ui.Box { w: .Fixed(1.5), h: .Fixed(19.0), style: caret }) }
+    if !d.in_recorder {
+        let (w, h) = under(d.size)
+        let letters = text.len().to_f32()
+        let head = if letters > 0.0 { end * std.num.min<f32>(1.0, d.reached / letters) } else { 0.0 }
+        let long = std.num.min<f32>(w, head + 4.0)
+        v.col("silk-at", at(head + 4.0 - long, 22.0)) { v => v.image("silk", ui.Size { w: long, h }, d.image) }
+    }
+}
+
+priv fn joined(words: Vec<str>) -> str {
+    let all = ""
+    for i in 0u64..words.len() { all = if i == 0u64 { words[i].clone() } else { "${all} ${words[i]}" } }
+    all
+}
+
+/// The recorder window, where it would sit on the screen.
+priv fn panel<Msg>(d: Demo, mut v: ui.View<Msg>, white: ui.Color) {
+    let k = d.size * SCALE
+    let w = 316.0 * k + 2.0 * MARGIN
+    let h = 112.0 * k + 2.0 * MARGIN
+    let near: f32 = 0.0 - 14.0
+    let x = if d.position.ends_with("left") { near } else if d.position.ends_with("right") { W - w - near } else { (W - w) / 2.0 }
+    let y = if d.position.starts_with("top") { near } else { H - h - near }
+    v.col("panel-at", at(x, y)) { v =>
+        v.stack("panel", ui.Box.fixed(w, h)) { v =>
+            v.image("silk", ui.Size { w, h }, d.image)
+            if d.words.len() > 0u64 {
+                let grow = SCALE * (0.5 + 0.5 * d.size)
+                let font = ui.Font.aligned(14.0 * grow, ui.FACE_MEDIUM, .Center)
+                let style = v.style(ui.Style { color: .Some(white), font })
+                let (above, last) = window.lines.last_two(d.words, 276.0 * k, font, mut v)
+                v.col("words", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: MARGIN, top: 0.0, right: MARGIN, bottom: MARGIN + 13.0 * k } }) { v =>
+                    v.text_box("above", above, .Fill, .Fixed(20.0 * grow), style)
+                    v.text_box("last", last, .Fill, .Fixed(20.0 * grow), style)
+                }
+            }
+        }
+    }
+}
+
+/// A box that puts what it holds at a point inside a stack.
+priv fn at(x: f32, y: f32) -> ui.Box {
+    ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }
+}
+
+/// A dark wallpaper with two soft lights and round corners.
+priv fn sky(w: u64, h: u64, radius: f32) -> buf<u8> {
+    let out: buf<u8> = std.buf.filled<u8>(w * h * 4u64, 255u8)
+    for y in 0u64..h {
+        for x in 0u64..w {
+            let (u, d) = (x.to_f32() / w.to_f32(), y.to_f32() / h.to_f32())
+            let blue = light(u - 0.12, d, 0.75, 1.1)
+            let pink = light(u - 0.95, d - 0.2, 0.65, 1.0)
+            let p = (y * w + x) * 4u64
+            out[p] = (11.0 + 22.0 * blue + 84.0 * pink).to_u8()
+            out[p + 1u64] = (13.0 + 38.0 * blue + 22.0 * pink).to_u8()
+            out[p + 2u64] = (24.0 + 88.0 * blue + 84.0 * pink).to_u8()
+            let cx = std.num.max<f32>(0.0, std.f32.abs(x.to_f32() + 0.5 - w.to_f32() / 2.0) - w.to_f32() / 2.0 + radius)
+            let cy = std.num.max<f32>(0.0, std.f32.abs(y.to_f32() + 0.5 - h.to_f32() / 2.0) - h.to_f32() / 2.0 + radius)
+            let inside = radius + 0.5 - std.f32.sqrt(cx * cx + cy * cy)
+            out[p + 3u64] = (255.0 * (if inside > 1.0 { 1.0 } else if inside > 0.0 { inside } else { 0.0 })).to_u8()
+        }
+    }
+    out
+}
+
+priv fn light(x: f32, y: f32, wide: f32, high: f32) -> f32 {
+    let far = std.f32.sqrt(x * x / (wide * wide) + y * y / (high * high))
+    if far < 1.0 { (1.0 - far) * (1.0 - far) } else { 0.0 }
+}

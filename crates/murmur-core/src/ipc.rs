@@ -14,13 +14,20 @@ pub enum Command {
     Toggle,
     /// Stop recording and throw it away.
     Cancel,
+    /// Put waiting text where you are now.
+    Paste,
+    /// Read the config file again and apply what changed.
+    Reload,
     /// Transcribe a WAV file and return the text without pasting it.
     Transcribe {
         path: PathBuf,
     },
+    /// Finish the newest recording whose text never landed.
+    Recover,
 }
 
-/// Sent by the daemon to every client. A new client first gets the current state.
+/// Sent by the daemon. A new client first gets the current state. What you said
+/// only goes to the recorder window and to whoever asked for it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
@@ -31,11 +38,28 @@ pub enum Event {
         bands: Vec<f32>,
     },
     Processing,
+    /// Everything heard so far in this recording, before cleanup. Only for the
+    /// recorder window.
+    Words {
+        text: String,
+    },
+    /// The answer to `Transcribe`.
     Done {
-        /// What was pasted.
+        /// The finished text.
         text: String,
         /// What the speech model heard, before cleanup.
         raw: String,
+        speech_ms: u64,
+        cleanup_ms: u64,
+    },
+    /// The answer to `Recover`. The text is on the clipboard too.
+    Recovered {
+        text: String,
+        /// How many more there are.
+        left: usize,
+    },
+    /// How long the last dictation took. New clients get the latest one too.
+    Speed {
         speech_ms: u64,
         cleanup_ms: u64,
     },

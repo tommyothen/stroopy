@@ -5,20 +5,29 @@
 
 use crate::{
     audio::{self, Microphone},
+    delivery::{self, Target},
+    focus::{self, Window},
     ipc::IpcServer,
+    kept::{self, Kept},
     levels::Analyzer,
+    live,
+    sounds::Sounds,
+    textbox::TextBox,
+    transcriber::Transcriber,
     window,
+    words::Words,
     worker::{self, Job},
 };
-use anyhow::Result;
+use anyhow::{anyhow, Context, Result};
 use murmur_core::{
-    config::Config,
+    config::{self, Config, Place},
     ipc::{Command, Event},
 };
 use std::{sync::Arc, time::Duration};
 use tokio::{
     signal::unix::{signal, SignalKind},
-    sync::mpsc,
+    sync::{mpsc, watch},
+    task::{AbortHandle, JoinHandle},
 };
 
 const LEVEL_INTERVAL: Duration = Duration::from_millis(33);
@@ -27,9 +36,40 @@ const LEVEL_INTERVAL: Duration = Duration::from_millis(33);
 struct Take {
     microphone: Microphone,
     analyzer: Analyzer,
+    live: Live,
+    started_in: JoinHandle<Option<Window>>,
 }
 
-pub async fn run(cfg: Config) -> Result<()> {
+struct Live(AbortHandle);
+
+/// The live words stop with the recording, however it ends.
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The loaded models. Changing one in the settings swaps the whole set.
+struct Models {
+    transcriber: Arc<Transcriber>,
+    jobs: mpsc::UnboundedSender<Job>,
+}
+
+impl Models {
+    async fn load(
+        cfg: Config,
+        ipc: Arc<IpcServer>,
+        words: Arc<Words>,
+        sounds: Arc<Sounds>,
+        textbox: Option<TextBox>,
+    ) -> Result<Self> {
+        let transcriber = Arc::new(Transcriber::new(&cfg, words));
+        let jobs = worker::spawn(cfg, ipc, Arc::clone(&transcriber), sounds, textbox).await?;
+        Ok(Self { transcriber, jobs })
+    }
+}
+
+pub async fn run(mut cfg: Config) -> Result<()> {
     let (command_tx, mut commands) = mpsc::channel(16);
     let ipc = Arc::new(IpcServer::new(command_tx));
     let listener = ipc.bind(&cfg.ipc.socket_path)?;
@@ -38,70 +78,228 @@ pub async fn run(cfg: Config) -> Result<()> {
         async move { ipc.serve(listener).await }
     });
 
-    tokio::spawn(window::run(cfg.window.clone(), ipc.subscribe()));
+    let textbox = TextBox::start()
+        .inspect_err(|error| tracing::warn!("can't type into text boxes, pasting: {error:#}"))
+        .ok();
+    let (look, looks) = watch::channel(cfg.recorder.clone());
+    tokio::spawn(window::run(
+        cfg.window.clone(),
+        looks,
+        ipc.subscribe(),
+        textbox.clone(),
+    ));
 
-    let max = Duration::from_secs(cfg.max_recording_secs);
-    let jobs = worker::spawn(cfg, Arc::clone(&ipc)).await?;
+    let (words, learner) = Words::start(cfg.vocabulary.clone());
+    let sounds = Arc::new(Sounds::new(cfg.sounds.clone()));
+    tokio::spawn({
+        let sounds = Arc::clone(&sounds);
+        async move { sounds.warm_up().await }
+    });
+    let load = |cfg: &Config| {
+        Models::load(
+            cfg.clone(),
+            Arc::clone(&ipc),
+            Arc::clone(&words),
+            Arc::clone(&sounds),
+            textbox.clone(),
+        )
+    };
+    let mut models = load(&cfg).await?;
+    // New models load in the background while the old ones keep working.
+    let (loaded, mut swaps) = mpsc::unbounded_channel();
+    let mut loading: Option<AbortHandle> = None;
     let mut terminate = signal(SignalKind::terminate())?;
     let mut tick = tokio::time::interval(LEVEL_INTERVAL);
     // Ticks missed while idle would otherwise all fire when recording starts.
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut take: Option<Take> = None;
+    match kept::cut_off() {
+        Ok(0) => {}
+        Ok(n) => ipc.error(&anyhow!(
+            "Murmur stopped before finishing {n} of your recordings. Get them back with `murmur recover`"
+        )),
+        Err(error) => tracing::warn!("can't look for unfinished recordings: {error:#}"),
+    }
     tracing::info!("ready");
 
     loop {
+        let mut reply = None;
         let command = tokio::select! {
-            command = commands.recv() => match command {
-                Some(command) => command,
-                None => return Ok(()),
+            request = commands.recv() => match request {
+                Some(request) => {
+                    reply = Some(request.reply);
+                    request.command
+                }
+                None => break,
             },
             _ = tick.tick(), if take.is_some() => {
                 let Some(take) = &mut take else { continue };
                 if !take.microphone.ended() {
                     let bands = take.analyzer.step(&take.microphone.samples.lock().unwrap());
+                    if let Some(textbox) = &textbox {
+                        textbox.levels(bands.clone());
+                    }
                     ipc.send(Event::Levels { bands });
                     continue;
                 }
                 Command::Stop
             }
-            _ = tokio::signal::ctrl_c() => return Ok(()),
-            _ = terminate.recv() => return Ok(()),
+            Some(swap) = swaps.recv() => {
+                match swap {
+                    Ok(new) => {
+                        models = new;
+                        ipc.forget_speed();
+                    }
+                    Err(error) => ipc.error(&error),
+                }
+                continue;
+            }
+            _ = tokio::signal::ctrl_c() => break,
+            _ = terminate.recv() => break,
         };
 
         match (command, take.take()) {
-            (Command::Start | Command::Toggle, None) => match Microphone::open(max) {
-                Ok(microphone) => {
-                    take = Some(Take {
-                        microphone,
-                        analyzer: Analyzer::new(),
-                    });
-                    ipc.set_recording(true);
+            (Command::Start | Command::Toggle, None) => {
+                match Microphone::open(Duration::from_secs(cfg.max_recording_secs)) {
+                    Ok(microphone) => {
+                        let started_in = tokio::spawn(focus::focused());
+                        if let (Some(textbox), Place::Cursor) = (&textbox, cfg.recorder.place) {
+                            textbox.open(cfg.recorder.size);
+                        }
+                        let live = tokio::spawn({
+                            let samples = Arc::clone(&microphone.samples);
+                            let transcriber = Arc::clone(&models.transcriber);
+                            let (ipc, textbox) = (Arc::clone(&ipc), textbox.clone());
+                            async move {
+                                let show = |text: String| {
+                                    if let Some(textbox) = &textbox {
+                                        textbox.show(text.clone());
+                                    }
+                                    ipc.send(Event::Words { text });
+                                };
+                                if let Err(error) = live::run(&transcriber, samples, show).await {
+                                    tracing::warn!("no live words: {error:#}");
+                                }
+                            }
+                        });
+                        take = Some(Take {
+                            live: Live(live.abort_handle()),
+                            microphone,
+                            analyzer: Analyzer::new(),
+                            started_in,
+                        });
+                        ipc.set_recording(true);
+                    }
+                    Err(error) => ipc.error(&error),
                 }
-                Err(error) => ipc.error(&error),
-            },
-            (Command::Stop | Command::Toggle, Some(Take { microphone, .. })) => {
+            }
+            (
+                Command::Stop | Command::Toggle,
+                Some(Take {
+                    microphone,
+                    live,
+                    started_in,
+                    ..
+                }),
+            ) => {
+                drop(live);
+                let give_up = || {
+                    if let Some(textbox) = &textbox {
+                        textbox.close();
+                    }
+                    ipc.set_recording(false);
+                };
+                let started_in = started_in.await.ok().flatten();
+                let target = Target::of(started_in, textbox.as_ref()).await;
                 match microphone.close().await {
                     Ok(samples) if audio::has_speech(&samples) => {
+                        if let Some(textbox) = &textbox {
+                            textbox.calm(true);
+                        }
                         ipc.hand_over();
-                        jobs.send(Job::Dictation(samples))?;
+                        let kept = Kept::save(&samples)
+                            .inspect_err(|error| ipc.error(error))
+                            .ok();
+                        models.jobs.send(Job::Dictation {
+                            samples,
+                            target,
+                            kept,
+                        })?;
                     }
                     Ok(_) => {
                         tracing::info!("no speech in that recording");
-                        ipc.set_recording(false);
+                        give_up();
                     }
                     Err(error) => {
-                        ipc.set_recording(false);
+                        give_up();
                         ipc.error(&error);
                     }
                 }
             }
-            (Command::Cancel, Some(_)) => ipc.set_recording(false),
+            (Command::Cancel, Some(_)) => {
+                if let Some(textbox) = &textbox {
+                    textbox.close();
+                }
+                ipc.set_recording(false);
+            }
             (Command::Start, running) => take = running,
             (Command::Stop | Command::Cancel, None) => {}
+            (Command::Paste, running) => {
+                take = running;
+                delivery::paste_here();
+            }
             (Command::Transcribe { path }, running) => {
                 take = running;
-                jobs.send(Job::File(path))?;
+                if let Some(reply) = reply {
+                    models.jobs.send(Job::File(path, reply))?;
+                }
+            }
+            (Command::Recover, running) => {
+                take = running;
+                if let Some(reply) = reply {
+                    models.jobs.send(Job::Recover(reply))?;
+                }
+            }
+            (Command::Reload, running) => {
+                take = running;
+                let new = match config::load() {
+                    Ok(new) => new,
+                    Err(error) => {
+                        ipc.error(&error);
+                        continue;
+                    }
+                };
+                if new.vocabulary != cfg.vocabulary {
+                    words.set(new.vocabulary.clone());
+                    learner.unpark();
+                }
+                if new.sounds != cfg.sounds {
+                    let (sounds, cfg) = (Arc::clone(&sounds), new.sounds.clone());
+                    tokio::spawn(async move { sounds.set(cfg).await });
+                }
+                look.send_if_modified(|look| {
+                    std::mem::replace(look, new.recorder.clone()) != new.recorder
+                });
+                if new.speech != cfg.speech || new.cleanup != cfg.cleanup {
+                    if let Some(old) = loading.take() {
+                        old.abort();
+                    }
+                    let (models, loaded) = (load(&new), loaded.clone());
+                    let task = tokio::spawn(async move {
+                        let _ = loaded.send(models.await);
+                    });
+                    loading = Some(task.abort_handle());
+                }
+                cfg = new;
             }
         }
     }
+    // Stopped while you were talking, so keep what there is for next time.
+    if let Some(take) = take {
+        let samples = take.microphone.close().await?;
+        if audio::has_speech(&samples) {
+            Kept::save(&samples).context("could not keep your last recording")?;
+        }
+    }
+    Ok(())
 }

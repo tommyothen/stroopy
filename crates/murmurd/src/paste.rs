@@ -3,46 +3,115 @@
 //! Pasting is used over simulated typing because typed newlines would press
 //! Enter, which sends the message in chat apps.
 
+use crate::focus::{focused, Window};
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
-use std::{process::Stdio, time::Duration};
+use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, process::Command};
 
 /// Apps read the clipboard some time after the key press arrives.
-const RESTORE_DELAY: Duration = Duration::from_millis(400);
+const READ_DELAY: Duration = Duration::from_millis(400);
 
 struct Clip {
     mime: String,
     bytes: Vec<u8>,
 }
 
-/// If the key press fails, the text stays on the clipboard.
-pub async fn paste(text: &str) -> Result<()> {
-    let saved = read_clipboard().await;
-    write_clipboard("text/plain;charset=utf-8", text.as_bytes()).await?;
+/// Leaves text on the clipboard.
+pub async fn copy(text: &str) -> Result<()> {
+    write_clipboard("text/plain;charset=utf-8", text.as_bytes()).await
+}
 
-    // -M holds a key and -m lets go. Without -m it stays held for whatever you type next.
-    let keys: &[&str] = if terminal_is_focused().await {
-        &[
-            "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl",
-        ]
-    } else {
-        &["-M", "ctrl", "-k", "v", "-m", "ctrl"]
-    };
-    let status = Command::new("wtype")
-        .args(keys)
-        .status()
-        .await
-        .context("could not run wtype")?;
-    if !status.success() {
-        bail!("could not press paste ({status}). The text is on your clipboard");
+/// Selects `text` if it's just before the cursor, or at the end of the box.
+pub async fn select_back(text: &str) -> bool {
+    let letters = text.chars().count();
+    for start in [&[][..], &["-M", "ctrl", "-k", "End", "-m", "ctrl"]] {
+        let mut keys = start.to_vec();
+        keys.extend(["-M", "shift"]);
+        keys.extend(["-k", "Left"].repeat(letters));
+        keys.extend(["-m", "shift"]);
+        if !press(&keys).await {
+            return false;
+        }
+        tokio::time::sleep(READ_DELAY).await;
+        // Selecting text puts it here, apart from what you copied.
+        let selected = wl_paste(&["--primary", "--no-newline"]).await;
+        if selected.is_some_and(|selected| selected == text.as_bytes()) {
+            return true;
+        }
+        press(&["-k", "Right"]).await;
+    }
+    false
+}
+
+async fn press(keys: &[&str]) -> bool {
+    let status = Command::new("wtype").args(keys).status().await;
+    status.is_ok_and(|status| status.success())
+}
+
+/// Pastes things one after another, then puts back what you had copied.
+pub struct Paster {
+    /// The window to paste into, unless Hyprland couldn't say.
+    window: Option<String>,
+    saved: Option<Clip>,
+}
+
+impl Paster {
+    pub async fn new(window: Option<&Window>) -> Self {
+        Self {
+            window: window.map(|window| window.address.clone()),
+            saved: read_clipboard().await,
+        }
     }
 
-    if let Some(clip) = saved {
-        tokio::time::sleep(RESTORE_DELAY).await;
-        write_clipboard(&clip.mime, &clip.bytes).await?;
+    /// If the key press fails, the text stays on the clipboard.
+    pub async fn text(&self, text: &str) -> Result<()> {
+        copy(text).await?;
+        self.press_paste().await
     }
-    Ok(())
+
+    /// Pastes a file the way a file manager does. The path can't have spaces.
+    pub async fn file(&self, path: &Path) -> Result<()> {
+        let list = format!("file://{}\r\n", path.display());
+        write_clipboard("text/uri-list", list.as_bytes()).await?;
+        self.press_paste().await
+    }
+
+    /// The text has landed by now, so failing here isn't worth reporting it as lost.
+    pub async fn restore(self) {
+        if let Some(clip) = self.saved {
+            if let Err(error) = write_clipboard(&clip.mime, &clip.bytes).await {
+                tracing::warn!("could not put your old clipboard back: {error:#}");
+            }
+        }
+    }
+
+    /// Presses the paste keys, then gives the app time to read the clipboard.
+    async fn press_paste(&self) -> Result<()> {
+        let now = focused().await;
+        if let Some(window) = &self.window {
+            if now.as_ref().is_none_or(|now| now.address != *window) {
+                bail!("you moved to another window. The text is on your clipboard");
+            }
+        }
+        // -M holds a key and -m lets go. Without -m it stays held for whatever you type next.
+        let keys: &[&str] = if now.is_some_and(|now| is_terminal(&now.class)) {
+            &[
+                "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl",
+            ]
+        } else {
+            &["-M", "ctrl", "-k", "v", "-m", "ctrl"]
+        };
+        let status = Command::new("wtype")
+            .args(keys)
+            .status()
+            .await
+            .context("could not run wtype")?;
+        if !status.success() {
+            bail!("could not press paste ({status}). The text is on your clipboard");
+        }
+        tokio::time::sleep(READ_DELAY).await;
+        Ok(())
+    }
 }
 
 async fn read_clipboard() -> Option<Clip> {
@@ -84,22 +153,7 @@ async fn write_clipboard(mime: &str, bytes: &[u8]) -> Result<()> {
 }
 
 /// Terminals paste with Ctrl+Shift+V instead of Ctrl+V.
-async fn terminal_is_focused() -> bool {
-    #[derive(Deserialize)]
-    struct Window {
-        class: String,
-    }
-    let output = Command::new("hyprctl")
-        .args(["activewindow", "-j"])
-        .output()
-        .await;
-    output
-        .ok()
-        .and_then(|output| serde_json::from_slice::<Window>(&output.stdout).ok())
-        .is_some_and(|window| is_terminal(&window.class))
-}
-
-fn is_terminal(class: &str) -> bool {
+pub fn is_terminal(class: &str) -> bool {
     const TERMINALS: &[&str] = &[
         "kitty",
         "alacritty",

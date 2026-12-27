@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the recorder window into target/release/murmur-window.
-# Needs blood 0.0.24 (set BLOOD to its path if it isn't on PATH), clang, git and unzip.
+# Builds the recorder and settings windows into target/release.
+# Needs blood 0.0.24 (set BLOOD to its path if it isn't on PATH), clang, git and Rust.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
@@ -10,8 +10,8 @@ blood=${BLOOD:-blood}
 # The UI package and compiler must match, and the commit is what we tested.
 blood_version=0.0.24
 blood_commit=41b020de0f8213cccfbd1d538d937ca0eb4b9c1a
-wgpu_url=https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
-wgpu_sha256=95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a
+wgpu_version=29.0.1.1
+wgpu_commit=6aed50955d934ac36049ba8d002034841633ae02
 
 case "$("$blood" --version)" in
   "blood $blood_version"*) ;;
@@ -19,10 +19,19 @@ case "$("$blood" --version)" in
 esac
 mkdir -p "$work/ws" "$root/target/release"
 
+# The official wgpu reserves about 200 MB of GPU memory for any window, so build
+# our own with one setting changed.
 if [ ! -d "$work/wgpu/lib" ]; then
-  curl -fsSL -o "$work/wgpu.zip" "$wgpu_url"
-  echo "$wgpu_sha256  $work/wgpu.zip" | sha256sum -c --quiet
-  unzip -qo "$work/wgpu.zip" -d "$work/wgpu"
+  src="$work/wgpu-src"
+  rm -rf "$src"
+  git clone -q --depth 1 --branch "v$wgpu_version" --recurse-submodules --shallow-submodules \
+    -c advice.detachedHead=false https://github.com/gfx-rs/wgpu-native "$src"
+  [ "$(git -C "$src" rev-parse HEAD)" = "$wgpu_commit" ] || { echo "wgpu-native v$wgpu_version has moved" >&2; exit 1; }
+  git -C "$src" apply "$here/wgpu-memory.patch"
+  (cd "$src" && CARGO_TARGET_DIR="$src/target" cargo build --release)
+  mkdir -p "$work/wgpu/include/webgpu" "$work/wgpu/lib"
+  cp "$src/ffi/webgpu-headers/webgpu.h" "$src/ffi/wgpu.h" "$work/wgpu/include/webgpu/"
+  cp "$src/target/release/libwgpu_native.so" "$work/wgpu/lib/"
 fi
 
 if [ ! -d "$work/ws/pkg" ]; then
@@ -47,4 +56,6 @@ exec clang -DUI_LINUX_HAS_WGPU=1 -I"$work/wgpu/include" -L"$work/wgpu/lib" -Wl,-
 END
 chmod +x "$work/cc"
 cd "$work/ws"
-BLOOD_CC="$work/cc" "$blood" build window.main -o "$root/target/release/murmur-window"
+export BLOOD_CC="$work/cc"
+"$blood" build window.main -o "$root/target/release/murmur-window"
+"$blood" build window.settings.main -o "$root/target/release/murmur-settings"

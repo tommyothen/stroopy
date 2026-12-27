@@ -1,13 +1,22 @@
 mod audio;
 mod cleanup;
+mod delivery;
 mod engine;
+mod focus;
 mod ipc;
+mod kept;
 mod levels;
+mod live;
 mod long;
 mod paste;
 mod recorder;
+mod silk;
+mod sounds;
 mod speech;
+mod textbox;
+mod transcriber;
 mod window;
+mod words;
 mod worker;
 
 use anyhow::Result;

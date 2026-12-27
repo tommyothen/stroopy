@@ -1,8 +1,8 @@
 //! Raw transcript in, written text out.
 
 use crate::engine::{self, Client};
-use anyhow::{bail, Context, Result};
-use murmur_core::config::{CleanupConfig, PromptFormat};
+use anyhow::{bail, ensure, Context, Result};
+use murmur_core::config::{CleanupConfig, PromptFormat, Styling};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -31,7 +31,8 @@ struct Message {
     content: String,
 }
 
-/// An empty result is valid: it means the transcript was only filler.
+/// Fails rather than lose words, so the caller can use the transcript instead.
+/// An empty result means the transcript was only filler.
 pub async fn clean(client: &Client, cfg: &CleanupConfig, transcript: &str) -> Result<String> {
     let (system, user) = prompt(cfg, transcript);
     let mut body = json!({
@@ -56,10 +57,49 @@ pub async fn clean(client: &Client, cfg: &CleanupConfig, transcript: &str) -> Re
         .await?;
     let reply: Completion = engine::json(response).await?;
     let choice = reply.choices.into_iter().next().context("empty reply")?;
-    if choice.finish_reason.as_deref() == Some("length") {
-        bail!("the model rambled past its limit");
+    match choice.finish_reason.as_deref() {
+        None | Some("stop") => {}
+        Some("length") => bail!("the model rambled past its limit"),
+        Some(_) => bail!("the model stopped early"),
     }
-    Ok(choice.message.content.trim().to_owned())
+    let text = choice.message.content.trim();
+    ensure!(
+        !text.is_empty() || only_filler(transcript),
+        "the model left everything out"
+    );
+    Ok(text.to_owned())
+}
+
+const FILLER: [&str; 14] = [
+    "ah", "eh", "er", "erm", "hm", "hmm", "huh", "mhm", "mm", "mmm", "oh", "uh", "uhh", "um",
+];
+
+fn words(transcript: &str) -> impl Iterator<Item = String> + '_ {
+    transcript
+        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '\u{2026}'))
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+}
+
+fn only_filler(transcript: &str) -> bool {
+    words(transcript).all(|word| FILLER.contains(&&word[..]))
+}
+
+/// True if cleanup would have nothing to do, so its wait can be skipped: whole
+/// sentences, with no filler, repeats or signs of changing your mind.
+pub fn is_clean(cfg: &CleanupConfig, transcript: &str) -> bool {
+    const CHANGES: [&str; 5] = ["sorry", "scratch", "actually", "mean", "wait"];
+    // The casual stylings change sentences that are already tidy.
+    let tidy = matches!(cfg.styling, Styling::SemiFormal | Styling::Formal)
+        && transcript.starts_with(char::is_uppercase)
+        && transcript.ends_with(['.', '!', '?']);
+    let mut last = String::new();
+    tidy && words(transcript).all(|word| {
+        let fine = word != last && !FILLER.contains(&&word[..]) && !CHANGES.contains(&&word[..]);
+        last = word;
+        fine
+    })
 }
 
 fn prompt(cfg: &CleanupConfig, transcript: &str) -> (String, String) {
@@ -75,5 +115,36 @@ fn prompt(cfg: &CleanupConfig, transcript: &str) -> (String, String) {
             CHAT.to_owned(),
             format!("<transcript>\n{transcript}\n</transcript>"),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_filler_may_vanish() {
+        assert!(only_filler("Um, uh... erm."));
+        assert!(!only_filler("Um, no."));
+        assert!(!only_filler("42"));
+    }
+
+    #[test]
+    fn skips_only_tidy_sentences() {
+        let mut cfg = CleanupConfig::default();
+        assert!(is_clean(&cfg, "Have you asked Siân? She knows."));
+        for untidy in [
+            "I, um, agree.",
+            "Try red, sorry, blue.",
+            "the end.",
+            "The end",
+            "I I agree.",
+            "We should, we we should go.",
+            "I'm really I'm, I'm looking.",
+        ] {
+            assert!(!is_clean(&cfg, untidy), "{untidy}");
+        }
+        cfg.styling = Styling::Casual;
+        assert!(!is_clean(&cfg, "Have you asked Siân?"));
     }
 }

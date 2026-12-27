@@ -3,29 +3,61 @@
 //! It only draws. If it crashes, dictation carries on and the next recording
 //! starts a new one.
 
+use crate::textbox::TextBox;
 use anyhow::Result;
-use murmur_core::ipc::Event;
+use murmur_core::{
+    config::{Place, RecorderConfig},
+    ipc::Event,
+};
+use serde_json::json;
 use std::{path::PathBuf, process::Stdio};
 use tokio::{
     io::AsyncWriteExt,
     process::{Child, Command},
-    sync::broadcast::{error::RecvError, Receiver},
+    sync::{
+        broadcast::{error::RecvError, Receiver},
+        watch,
+    },
 };
 
-pub async fn run(program: PathBuf, mut events: Receiver<Event>) {
-    let mut window = open(&program);
+pub async fn run(
+    program: PathBuf,
+    mut look: watch::Receiver<RecorderConfig>,
+    mut events: Receiver<Event>,
+    textbox: Option<TextBox>,
+) {
+    let mut window = open(&program, &look.borrow_and_update());
+    // True while the words are going straight into a text box.
+    let mut hidden = false;
     loop {
-        let event = match events.recv().await {
+        let event = tokio::select! {
+            event = events.recv() => event,
+            Ok(()) = look.changed() => {
+                window = open(&program, &look.borrow_and_update());
+                continue;
+            }
+        };
+        let event = match event {
             Ok(event) => event,
             // The window only cares about the latest state.
             Err(RecvError::Lagged(_)) => continue,
             Err(RecvError::Closed) => return,
         };
+        if event == Event::Recording {
+            let place = look.borrow().place;
+            hidden = match &textbox {
+                Some(textbox) if place == Place::Cursor => textbox.offered().await,
+                _ => false,
+            };
+        }
+        if hidden && !matches!(event, Event::Error { .. } | Event::Idle) {
+            continue;
+        }
         let gone = window
             .as_mut()
             .is_none_or(|child| !matches!(child.try_wait(), Ok(None)));
         if gone && event == Event::Recording {
-            window = open(&program);
+            window = open(&program, &look.borrow());
         }
         if let Some(child) = &mut window {
             if let Err(error) = send(child, &event).await {
@@ -36,8 +68,10 @@ pub async fn run(program: PathBuf, mut events: Receiver<Event>) {
     }
 }
 
-fn open(program: &PathBuf) -> Option<Child> {
+fn open(program: &PathBuf, look: &RecorderConfig) -> Option<Child> {
+    let [size, position] = [json!(look.size), json!(look.position)];
     Command::new(program)
+        .args([size.as_str(), position.as_str()].into_iter().flatten())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .kill_on_drop(true)
@@ -47,10 +81,6 @@ fn open(program: &PathBuf) -> Option<Child> {
 }
 
 async fn send(child: &mut Child, event: &Event) -> Result<()> {
-    // What was said goes to the focused app and nowhere else.
-    if matches!(event, Event::Done { .. }) {
-        return Ok(());
-    }
     let mut line = serde_json::to_vec(event)?;
     line.push(b'\n');
     if let Some(stdin) = &mut child.stdin {

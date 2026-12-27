@@ -13,17 +13,20 @@ pub fn split(samples: &[f32]) -> Vec<&[f32]> {
     let mut parts = Vec::new();
     let mut rest = samples;
     while rest.len() > LONGEST {
-        let from = LONGEST - SEARCH;
-        let quietest = (from..LONGEST - PAUSE)
-            .step_by(PAUSE / 6)
-            .min_by(|&a, &b| energy(&rest[a..a + PAUSE]).total_cmp(&energy(&rest[b..b + PAUSE])))
-            .unwrap_or(from);
-        let (part, tail) = rest.split_at(quietest + PAUSE / 2);
+        let (part, tail) = rest.split_at(pause(rest, LONGEST - SEARCH, LONGEST));
         parts.push(part);
         rest = tail;
     }
     parts.push(rest);
     parts
+}
+
+/// The middle of the quietest moment between two points.
+pub fn pause(samples: &[f32], from: usize, to: usize) -> usize {
+    let quietest = (from..to - PAUSE)
+        .step_by(PAUSE / 6)
+        .min_by(|&a, &b| energy(&samples[a..a + PAUSE]).total_cmp(&energy(&samples[b..b + PAUSE])));
+    quietest.unwrap_or(from) + PAUSE / 2
 }
 
 fn energy(samples: &[f32]) -> f32 {

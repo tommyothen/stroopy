@@ -1,5 +1,7 @@
 //! `murmur start` and `murmur stop` are what the push-to-talk key runs.
 
+mod settings;
+
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use murmur_core::{
@@ -31,8 +33,12 @@ enum Action {
     Toggle,
     /// Throw the current recording away
     Cancel,
+    /// Put text that is waiting for you elsewhere here instead
+    Paste,
     /// Print the text in a WAV file
     Transcribe { path: PathBuf },
+    /// Get back the last thing you said that never landed, on your clipboard too
+    Recover,
     /// Print the words Murmur knows, or fix some text with them
     Words {
         text: Option<String>,
@@ -40,7 +46,9 @@ enum Action {
         #[arg(long)]
         learn: bool,
     },
-    /// Print daemon events as JSON lines until interrupted
+    /// Open the settings window
+    Settings,
+    /// Print daemon events as JSON lines, without what you say
     Watch,
     /// Check the config file and print every setting
     Config,
@@ -53,8 +61,11 @@ async fn main() -> Result<()> {
         Action::Stop => send(Command::Stop).await.map(drop),
         Action::Toggle => send(Command::Toggle).await.map(drop),
         Action::Cancel => send(Command::Cancel).await.map(drop),
+        Action::Paste => send(Command::Paste).await.map(drop),
         Action::Transcribe { path } => transcribe(path).await,
+        Action::Recover => recover().await,
         Action::Words { text, learn } => words(text, learn),
+        Action::Settings => settings::run().await,
         Action::Watch => watch().await,
         Action::Config => {
             println!("{:#?}", config::load()?);
@@ -94,6 +105,22 @@ async fn transcribe(path: PathBuf) -> Result<()> {
             } => {
                 println!("{text}");
                 eprintln!("\nheard: {raw}\nspeech {speech_ms} ms, cleanup {cleanup_ms} ms");
+                return Ok(());
+            }
+            Event::Error { message } => bail!(message),
+            _ => {}
+        }
+    }
+    bail!("murmurd stopped")
+}
+
+async fn recover() -> Result<()> {
+    let mut events = send(Command::Recover).await?;
+    while let Some(line) = events.next_line().await? {
+        match serde_json::from_str(&line)? {
+            Event::Recovered { text, left } => {
+                println!("{text}");
+                eprintln!("\nOn your clipboard too. {left} more to recover.");
                 return Ok(());
             }
             Event::Error { message } => bail!(message),

@@ -4,17 +4,21 @@ use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub speech: SpeechConfig,
     pub cleanup: CleanupConfig,
     pub vocabulary: VocabularyConfig,
+    pub sounds: SoundsConfig,
     pub ipc: IpcConfig,
     /// Recording stops by itself after this long.
     pub max_recording_secs: u64,
+    pub recorder: RecorderConfig,
     /// The recorder window. Dictation works without it.
     pub window: PathBuf,
+    /// The window `murmur settings` opens.
+    pub settings: PathBuf,
     /// The llama.cpp server that runs `local` models.
     pub llama_server: PathBuf,
 }
@@ -25,9 +29,12 @@ impl Default for Config {
             speech: SpeechConfig::default(),
             cleanup: CleanupConfig::default(),
             vocabulary: VocabularyConfig::default(),
+            sounds: SoundsConfig::default(),
             ipc: IpcConfig::default(),
             max_recording_secs: 600,
+            recorder: RecorderConfig::default(),
             window: "murmur-window".into(),
+            settings: "murmur-settings".into(),
             llama_server: "llama-server".into(),
         }
     }
@@ -57,7 +64,7 @@ pub enum Engine {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SpeechConfig {
     pub engine: Engine,
@@ -77,7 +84,7 @@ impl Default for SpeechConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CleanupConfig {
     /// False pastes the raw transcript.
@@ -104,8 +111,50 @@ impl Default for CleanupConfig {
     }
 }
 
+/// How you see that Murmur is listening.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RecorderConfig {
+    pub place: Place,
+    pub size: Size,
+    /// Where the window sits on the screen.
+    pub position: Position,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Place {
+    /// Words go straight into the text box, with silk under the cursor. Apps
+    /// that don't offer their text box get the window.
+    #[default]
+    Cursor,
+    /// Always the window. The text is pasted at the end.
+    Window,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Size {
+    #[default]
+    Small,
+    Medium,
+    Large,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Position {
+    Top,
+    TopLeft,
+    TopRight,
+    #[default]
+    Bottom,
+    BottomLeft,
+    BottomRight,
+}
+
 /// Names and jargon to spell properly.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct VocabularyConfig {
     /// Pick words out of your Claude Code and Codex chats once a day. It all
@@ -126,6 +175,50 @@ impl Default for VocabularyConfig {
             words: Vec::new(),
             ignore: Vec::new(),
             replace: HashMap::new(),
+        }
+    }
+}
+
+/// Sounds you make with your mouth, found by "S2-Bonk" by "Superwhisper".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SoundsConfig {
+    pub spot: bool,
+    pub write: SoundText,
+    /// Apps that take a pasted sound file, by part of their window class. Other
+    /// apps get the tag.
+    pub clip_apps: Vec<String>,
+    /// The program that finds them.
+    pub program: PathBuf,
+    /// The Nano Head, as 32-bit safetensors.
+    pub head: PathBuf,
+    /// It only works on top of Cohere Transcribe 2 Nano, whichever model does
+    /// your speech.
+    pub model: PathBuf,
+    pub mmproj: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SoundText {
+    /// Attaches the sound itself, where you made it.
+    Clip,
+    /// Such as `[kablow]`, or `[sound]` if it isn't clear how to spell it.
+    Tag,
+    /// Leaves them out.
+    Nothing,
+}
+
+impl Default for SoundsConfig {
+    fn default() -> Self {
+        Self {
+            spot: false,
+            write: SoundText::Clip,
+            clip_apps: vec!["t3code".into()],
+            program: "murmur-bonk".into(),
+            head: models_dir().join("s2-bonk-nano-head-fp32.safetensors"),
+            model: models_dir().join("cohere-transcribe-2.0-nano-Q8_0.gguf"),
+            mmproj: models_dir().join("mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"),
         }
     }
 }
@@ -161,7 +254,7 @@ impl Styling {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct IpcConfig {
     pub socket_path: PathBuf,
@@ -186,7 +279,7 @@ pub fn load() -> anyhow::Result<Config> {
     parse(&raw).with_context(|| format!("invalid config: {}", path.display()))
 }
 
-fn parse(raw: &str) -> anyhow::Result<Config> {
+pub fn parse(raw: &str) -> anyhow::Result<Config> {
     let mut cfg: Config = toml::from_str(raw)?;
     for engine in [&mut cfg.speech.engine, &mut cfg.cleanup.engine] {
         if let Engine::Local { model, mmproj } = engine {
@@ -196,7 +289,13 @@ fn parse(raw: &str) -> anyhow::Result<Config> {
             }
         }
     }
+    let sounds = &mut cfg.sounds;
+    expand_home(&mut sounds.program);
+    expand_home(&mut sounds.head);
+    expand_home(&mut sounds.model);
+    expand_home(&mut sounds.mmproj);
     expand_home(&mut cfg.window);
+    expand_home(&mut cfg.settings);
     expand_home(&mut cfg.llama_server);
     expand_home(&mut cfg.ipc.socket_path);
     Ok(cfg)

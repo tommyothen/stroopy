@@ -1,45 +1,66 @@
 //! Transcribes, cleans up and pastes recordings, one at a time and in order.
 
-use crate::{cleanup, engine::Client, ipc::IpcServer, long, paste, speech};
-use anyhow::{Context, Result};
-use murmur_core::{
-    config::{data_dir, Config},
-    ipc::Event,
-    learn,
-    vocabulary::{Learned, Vocabulary},
+use crate::{
+    cleanup,
+    delivery::{Delivery, Target},
+    engine::Client,
+    ipc::{IpcServer, Reply},
+    kept::{self, Kept},
+    paste,
+    sounds::{Heard, Sounds},
+    speech,
+    textbox::TextBox,
+    transcriber::Transcriber,
 };
+use anyhow::{anyhow, bail, Context, Result};
+use murmur_core::{config::Config, ipc::Event};
 use std::{
-    path::PathBuf,
-    sync::{Arc, RwLock},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
 
 pub enum Job {
-    /// 16 kHz mono samples to transcribe and paste.
-    Dictation(Vec<f32>),
+    Dictation {
+        /// 16 kHz mono.
+        samples: Vec<f32>,
+        target: Target,
+        /// None if it couldn't be saved.
+        kept: Option<Kept>,
+    },
     /// A WAV file to transcribe without pasting.
-    File(PathBuf),
+    File(PathBuf, Reply),
+    /// Finish the newest recording whose text never landed.
+    Recover(Reply),
 }
 
 struct Worker {
     cfg: Config,
     ipc: Arc<IpcServer>,
-    speech: Client,
+    transcriber: Arc<Transcriber>,
+    sounds: Arc<Sounds>,
     cleanup: Client,
-    vocabulary: Arc<RwLock<Vocabulary>>,
+    textbox: Option<TextBox>,
 }
 
 /// Loads the models, then starts the worker.
-pub async fn spawn(cfg: Config, ipc: Arc<IpcServer>) -> Result<mpsc::UnboundedSender<Job>> {
+pub async fn spawn(
+    cfg: Config,
+    ipc: Arc<IpcServer>,
+    transcriber: Arc<Transcriber>,
+    sounds: Arc<Sounds>,
+    textbox: Option<TextBox>,
+) -> Result<mpsc::UnboundedSender<Job>> {
     let worker = Worker {
-        speech: Client::new(cfg.speech.engine.clone(), cfg.llama_server.clone()),
+        transcriber,
+        sounds,
+        textbox,
         cleanup: Client::new(cfg.cleanup.engine.clone(), cfg.llama_server.clone()),
-        vocabulary: vocabulary(&cfg),
         cfg,
         ipc,
     };
-    tokio::try_join!(worker.speech.warm_up(), async {
+    tokio::try_join!(worker.transcriber.speech.warm_up(), async {
         // Dictation still works without cleanup, so don't refuse to start.
         if worker.cfg.cleanup.enabled {
             if let Err(error) = worker.cleanup.warm_up().await {
@@ -53,74 +74,147 @@ pub async fn spawn(cfg: Config, ipc: Arc<IpcServer>) -> Result<mpsc::UnboundedSe
     tokio::spawn(async move {
         while let Some(job) = jobs.recv().await {
             worker.ipc.set_processing(true);
-            if let Err(error) = worker.run(job).await {
-                worker.ipc.error(&error);
-            }
+            worker.run(job).await;
             worker.ipc.set_processing(false);
         }
     });
     Ok(tx)
 }
 
-impl Worker {
-    async fn run(&self, job: Job) -> Result<()> {
-        let (samples, dictation) = match job {
-            Job::Dictation(samples) => (samples, true),
-            Job::File(path) => (
-                speech::from_wav(&path).with_context(|| path.display().to_string())?,
-                false,
-            ),
-        };
+/// What came of a recording.
+struct Finished {
+    heard: Heard,
+    /// Has a stand-in where each sound goes.
+    cleaned: String,
+    text: String,
+    speech_ms: u64,
+    cleanup_ms: u64,
+}
 
-        let started = Instant::now();
-        let raw = match self.transcribe(&samples).await {
-            Ok(raw) => raw,
-            Err(error) if dictation => {
-                let path = save_failed(&speech::to_wav(&samples)?)?;
-                return Err(error.context(format!("kept your recording at {}", path.display())));
-            }
-            Err(error) => return Err(error),
+impl Worker {
+    async fn run(&self, job: Job) {
+        let (answer, reply) = match job {
+            Job::Dictation {
+                samples,
+                target,
+                kept,
+            } => return self.dictate(&samples, target, kept).await,
+            Job::File(path, reply) => (self.file(&path).await, reply),
+            Job::Recover(reply) => (self.recover().await, reply),
         };
+        let answer = answer.unwrap_or_else(|error| Event::Error {
+            message: format!("{error:#}"),
+        });
+        // Fails only if whoever asked has left.
+        let _ = reply.send(answer);
+    }
+
+    async fn dictate(&self, samples: &[f32], target: Target, kept: Option<Kept>) {
+        let finished = match self.finish(samples).await {
+            Ok(finished) if finished.heard.is_empty() => Err(anyhow!("no words in that")),
+            finished => finished,
+        };
+        let finished = match finished {
+            Ok(finished) => finished,
+            Err(error) => {
+                if let Some(textbox) = &self.textbox {
+                    textbox.close();
+                }
+                return settle(&self.ipc, kept, Err(error));
+            }
+        };
+        self.ipc.set_speed(finished.speech_ms, finished.cleanup_ms);
+        let missed = finished.heard.missed;
+        let delivery = Delivery {
+            target,
+            textbox: self.textbox.clone(),
+            heard: finished.heard,
+            cleaned: finished.cleaned,
+            text: finished.text,
+        };
+        let whole = move |()| match missed {
+            true => Err(anyhow!("part of that came back empty")),
+            false => Ok(()),
+        };
+        match delivery.run().await {
+            Ok(None) => settle(&self.ipc, kept, whole(())),
+            Ok(Some(waiting)) => {
+                let ipc = Arc::clone(&self.ipc);
+                tokio::spawn(async move {
+                    settle(&ipc, kept, waiting.wait().await.and_then(whole));
+                });
+            }
+            Err(error) => settle(&self.ipc, kept, Err(error)),
+        }
+    }
+
+    async fn file(&self, path: &Path) -> Result<Event> {
+        let samples = speech::from_wav(path).with_context(|| path.display().to_string())?;
+        let finished = self.finish(&samples).await?;
+        self.ipc.set_speed(finished.speech_ms, finished.cleanup_ms);
+        Ok(Event::Done {
+            raw: finished.heard.raw(),
+            text: finished.text,
+            speech_ms: finished.speech_ms,
+            cleanup_ms: finished.cleanup_ms,
+        })
+    }
+
+    /// Finishes the newest recording that never landed and has words in it.
+    async fn recover(&self) -> Result<Event> {
+        let leftovers = kept::leftovers()?;
+        for path in &leftovers {
+            let Ok(samples) = speech::from_wav(path) else {
+                tracing::warn!("a kept recording can't be read");
+                continue;
+            };
+            let finished = self.finish(&samples).await?;
+            if finished.heard.is_empty() {
+                continue;
+            }
+            paste::copy(&finished.text).await?;
+            // With a part missing, the recording is still worth having.
+            if finished.heard.missed {
+                bail!("part of it came back empty. The rest is on your clipboard");
+            }
+            std::fs::remove_file(path)?;
+            return Ok(Event::Recovered {
+                text: finished.text,
+                left: leftovers.len() - 1,
+            });
+        }
+        bail!(match leftovers.len() {
+            0 => "nothing to recover".to_owned(),
+            n => format!("no words found in {n} kept recordings"),
+        })
+    }
+
+    async fn finish(&self, samples: &[f32]) -> Result<Finished> {
+        let started = Instant::now();
+        let heard = self.sounds.transcribe(&self.transcriber, samples).await?;
         let speech_ms = started.elapsed().as_millis() as u64;
 
         let started = Instant::now();
         // Fixed again afterwards, as cleanup can change a word back.
-        let text = self.fix(&self.clean(&self.fix(&raw)).await);
+        let cleaned = self.transcriber.fix(&self.clean(heard.text()).await);
+        let text = heard.tag(&cleaned).unwrap_or_else(|| heard.raw());
         let cleanup_ms = started.elapsed().as_millis() as u64;
 
-        if dictation && !text.is_empty() {
-            paste::paste(&text).await?;
-        }
         // Times only: the log must never hold what was said.
         tracing::info!("done: speech {speech_ms} ms, cleanup {cleanup_ms} ms");
-        self.ipc.send(Event::Done {
+        Ok(Finished {
+            heard,
+            cleaned,
             text,
-            raw,
             speech_ms,
             cleanup_ms,
-        });
-        Ok(())
-    }
-
-    async fn transcribe(&self, samples: &[f32]) -> Result<String> {
-        let mut texts = Vec::new();
-        for part in long::split(samples) {
-            let wav = speech::to_wav(part)?;
-            let text = speech::transcribe(&self.speech, wav, &self.cfg.speech.language).await?;
-            texts.push(text);
-        }
-        texts.retain(|text| !text.is_empty());
-        Ok(texts.join(" "))
-    }
-
-    fn fix(&self, text: &str) -> String {
-        self.vocabulary.read().unwrap().fix(text)
+        })
     }
 
     /// Falls back to the raw transcript, because rough text beats no text.
     async fn clean(&self, raw: &str) -> String {
         let cfg = &self.cfg.cleanup;
-        if !cfg.enabled || raw.is_empty() {
+        if !cfg.enabled || raw.is_empty() || cleanup::is_clean(cfg, raw) {
             return raw.to_owned();
         }
         // Long dictation has more to write, about 1000 characters a minute.
@@ -135,53 +229,15 @@ impl Worker {
     }
 }
 
-fn save_failed(wav: &[u8]) -> Result<PathBuf> {
-    let dir = data_dir().join("failed");
-    std::fs::create_dir_all(&dir)?;
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let path = dir.join(format!("{secs}.wav"));
-    std::fs::write(&path, wav)?;
-    Ok(path)
-}
-
-/// Loads the learned words, and learns them again whenever they are a day old.
-fn vocabulary(cfg: &Config) -> Arc<RwLock<Vocabulary>> {
-    let cfg = cfg.vocabulary.clone();
-    let learned = Learned::load().unwrap_or_else(|error| {
-        tracing::warn!("learned words unreadable, ignoring them: {error:#}");
-        Learned::default()
-    });
-    let vocabulary = Arc::new(RwLock::new(Vocabulary::new(&cfg, learned)));
-    if cfg.learn {
-        let vocabulary = Arc::clone(&vocabulary);
-        std::thread::spawn(move || {
-            // On Linux this only affects the calling thread.
-            unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 19) };
-            loop {
-                if learned_today() {
-                    std::thread::sleep(Duration::from_secs(3600));
-                    continue;
-                }
-                let started = Instant::now();
-                let learned = learn::learn(&learn::chat_dirs());
-                if let Err(error) = learn::save(&learned) {
-                    tracing::warn!("could not save the learned words: {error:#}");
-                    std::thread::sleep(Duration::from_secs(3600));
-                }
-                let (count, secs) = (learned.words.len(), started.elapsed().as_secs());
-                tracing::info!("learned {count} words from your chats in {secs}s");
-                *vocabulary.write().unwrap() = Vocabulary::new(&cfg, learned);
-            }
-        });
+/// Deletes the recording if its text landed, and otherwise says how to get it back.
+fn settle(ipc: &IpcServer, kept: Option<Kept>, landed: Result<()>) {
+    match (landed, kept) {
+        (Ok(()), Some(kept)) => kept.landed(),
+        (Ok(()), None) => {}
+        (Err(error), Some(kept)) => {
+            kept.leave();
+            ipc.error(&error.context("Recording kept, get it back with `murmur recover`"));
+        }
+        (Err(error), None) => ipc.error(&error),
     }
-    vocabulary
-}
-
-fn learned_today() -> bool {
-    std::fs::metadata(Learned::path())
-        .and_then(|file| file.modified())
-        .is_ok_and(|at| {
-            at.elapsed()
-                .is_ok_and(|age| age < Duration::from_secs(24 * 3600))
-        })
 }

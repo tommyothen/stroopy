@@ -1,0 +1,48 @@
+/// Three made-up sounds for the Sounds page, drawn as bars.
+namespace window.wave
+
+pub const W: f32 = 180.0
+pub const H: f32 = 96.0
+const BARS: u64 = 34u64
+
+/// `which` is 0 for kablow, 1 for whoosh and 2 for bonk.
+pub fn picture(mut sh: ui.Window, which: u64, scale: f32) -> ui.ImageId needs { ui.WindowHost } {
+    let w = (W * scale).to_u64()
+    let h = (H * scale).to_u64()
+    let out: buf<u8> = std.buf.filled<u8>(w * h * 4u64, 0u8)
+    let step = w.to_f32() / BARS.to_f32()
+    let half = step * 0.26
+    let from: [[f32; 3]; 3] = [[255.0, 86.0, 46.0], [40.0, 205.0, 255.0], [214.0, 84.0, 255.0]]
+    let to: [[f32; 3]; 3] = [[255.0, 178.0, 40.0], [70.0, 110.0, 255.0], [255.0, 80.0, 150.0]]
+    for x in 0u64..w {
+        let px = x.to_f32() + 0.5
+        let bar = (px / step).to_u64()
+        let middle = (bar.to_f32() + 0.5) * step
+        let u = bar.to_f32() / (BARS - 1u64).to_f32()
+        let ragged = std.f32.sin((bar + which * 50u64).to_f32() * 127.1) * 43758.5
+        let tall = loud(which, u) * (0.55 + 0.45 * (ragged - std.f32.floor(ragged)))
+        let reach = std.num.max<f32>(0.0, h.to_f32() * 0.46 * tall - half)
+        for y in 0u64..h {
+            let dx = px - middle
+            let dy = std.num.max<f32>(0.0, std.f32.abs(y.to_f32() + 0.5 - h.to_f32() / 2.0) - reach)
+            let inside = half + 0.5 - std.f32.sqrt(dx * dx + dy * dy)
+            if inside <= 0.0 { continue }
+            let p = (y * w + x) * 4u64
+            for c in 0u64..3u64 { out[p + c] = (from[which][c] + (to[which][c] - from[which][c]) * u).to_u8() }
+            out[p + 3u64] = (255.0 * std.num.min<f32>(1.0, inside)).to_u8()
+        }
+    }
+    sh.replace_image(ui.ImageId.none(), out.view_of(), w, h)
+}
+
+/// How loud the sound is at `u`, from its start to its end.
+priv fn loud(which: u64, u: f32) -> f32 {
+    if which == 0u64 { return std.f32.exp(0.0 - u * 3.4) + 0.05 }
+    if which == 1u64 {
+        let s = std.f32.sin(3.1416 * std.f32.sqrt(u) * std.f32.sqrt(std.f32.sqrt(u)))
+        return s * s + 0.04
+    }
+    let a = (u - 0.12) / 0.07
+    let b = (u - 0.42) / 0.12
+    std.f32.exp(0.0 - a * a) + 0.55 * std.f32.exp(0.0 - b * b) + 0.04
+}

@@ -1,0 +1,376 @@
+/// The settings window. `murmur settings` starts it, writes the current
+/// settings to stdin as a JSON line, and reads one change per line from stdout.
+namespace window.settings
+
+const W: f32 = 780.0
+const H: f32 = 540.0
+const EV_INPUT: u32 = 4096u32
+/// Left column, right column and the gap at the edges.
+const NAV: f32 = 150.0
+const EDGE: f32 = 28.0
+const WALL: f32 = 588.0
+
+@derive(Eq, Show, Copy)
+enum Page { Recorder, Words, Sounds, Models }
+
+enum Msg {
+    Open { page: Page }
+    /// Sends `change` with `to` and `on` to murmur.
+    Set { change: str, to: str, on: bool }
+    Typed { change: ui.FieldChange }
+    Add
+}
+
+@derive(std.Json)
+struct Change { change: str, to: str, on: bool }
+@derive(std.Json)
+struct Word { text: str, mine: bool, on: bool }
+@derive(std.Json)
+struct Model { name: str, file: str, on: bool }
+@derive(std.Json)
+struct Settings {
+    place: str, size: str, position: str, learn: bool, words: Vec<Word>
+    speech: Vec<Model>, cleanup: Model, can_spot: bool, spot: bool, write: str, speech_ms: u64, cleanup_ms: u64
+}
+
+struct App {
+    page: Page = Page.Recorder
+    settings: Option<Settings> = Option.None
+    word: ui.TextField = ui.TextField {}
+    mark: ui.ImageId = ui.ImageId.none()
+    waves: [ui.ImageId; 3] = [ui.ImageId.none(); 3]
+    demo: window.demo.Demo
+    /// The demo should start again.
+    replay: bool = false
+    outbox: Vec<Change> = Vec.new<Change>()
+}
+
+const WHITE: u32 = 0xffffffu32
+const GREY: u32 = 0x8a8a8au32
+
+fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+fn text_style(mut v: ui.View<Msg>, size: f32, face: u8, rgb: u32) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(ink(rgb)), font: ui.Font.sized(size, face) })
+}
+
+/// Text you can click. It turns white under the pointer.
+fn link(mut v: ui.View<Msg>, key: str, label: str, size: f32, on: bool, move msg: Msg) {
+    let none = ui.Color.clear()
+    let st = v.style(ui.Style {
+        color: .Some(ink(if on { WHITE } else { GREY })), hover_color: .Some(ink(WHITE)), pressed_color: .Some(ink(WHITE)),
+        bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none), pad: ui.Insets.zero(),
+        font: ui.Font.sized(size, if on { ui.FACE_BOLD } else { ui.FACE_REGULAR })
+    })
+    v.button_box(key, label, .Hug, .Fixed(size * 1.6), st, move msg)
+}
+
+fn draw(s: App, mut v: ui.View<Msg>) {
+    let black = v.style(ui.Style { bg: .Some(ink(0x000000u32)) })
+    // In a big window the page stays together in the middle.
+    v.row("root", ui.Box { h: .Fill, justify: .Center, align: .Center, style: black }) { v =>
+        v.row("app", ui.Box { w: .Fixed(W), h: .Fill, max_h: 720.0 }) { v => app_page(s, mut v) }
+    }
+}
+
+fn app_page(s: App, mut v: ui.View<Msg>) {
+    v.col("nav", ui.Box { w: .Fixed(NAV), h: .Fill, gap: 9.0, pad: ui.Insets { left: EDGE, top: 24.0, right: 0.0, bottom: 0.0 } }) { v =>
+        v.image("mark", ui.Size { w: 84.0, h: 32.0 }, s.mark)
+        v.spacer("under", .Fill, .Fixed(8.0))
+        link(mut v, "recorder", "Recorder", 15.0, s.page == Page.Recorder, .Open { page: .Recorder })
+        link(mut v, "words", "Words", 15.0, s.page == Page.Words, .Open { page: .Words })
+        link(mut v, "sounds", "Sounds", 15.0, s.page == Page.Sounds, .Open { page: .Sounds })
+        link(mut v, "models", "Models", 15.0, s.page == Page.Models, .Open { page: .Models })
+    }
+    v.col("page", ui.Box { h: .Fill, pad: ui.Insets { left: 14.0, top: EDGE, right: EDGE, bottom: 20.0 } }) { v =>
+        if s.settings is .Some(now) {
+            match s.page {
+                .Recorder => recorder(s, now, mut v)
+                .Words => words(s, now, mut v)
+                .Sounds => sounds(s, now, mut v)
+                .Models => models(now, mut v)
+            }
+        }
+    }
+}
+
+struct Choice { label: str, value: str }
+
+fn choices(mut v: ui.View<Msg>, change: str, label: str, now: str, all: Vec<Choice>) {
+    v.row(change, ui.Box { h: .Fixed(40.0), align: .Center, justify: .SpaceBetween }) { v =>
+        v.text("label", label, text_style(mut v, 15.0, ui.FACE_REGULAR, WHITE))
+        v.row("all", ui.Box { w: .Hug, gap: 20.0, align: .Center }) { v =>
+            for i in 0u64..all.len() {
+                let c = all[i]
+                link(mut v, c.value, c.label, 15.0, c.value == now, .Set { change: change.clone(), to: c.value.clone(), on: true })
+            }
+        }
+    }
+}
+
+fn recorder(s: App, now: Settings, mut v: ui.View<Msg>) {
+    s.demo.draw(mut v)
+    v.spacer("gap", .Fill, .Fixed(16.0))
+    choices(mut v, "place", "Words appear", now.place, [
+        Choice { label: "Where I'm typing", value: "cursor" }, Choice { label: "In a recorder", value: "window" }
+    ])
+    choices(mut v, "size", "Silk", now.size, [
+        Choice { label: "Small", value: "small" }, Choice { label: "Medium", value: "medium" }, Choice { label: "Large", value: "large" }
+    ])
+    if now.place == "window" {
+        choices(mut v, "position", "Sits", now.position, [
+            Choice { label: "Top left", value: "top-left" }, Choice { label: "Top", value: "top" }, Choice { label: "Top right", value: "top-right" },
+            Choice { label: "Bottom left", value: "bottom-left" }, Choice { label: "Bottom", value: "bottom" }, Choice { label: "Bottom right", value: "bottom-right" }
+        ])
+    }
+}
+
+fn toggle(mut v: ui.View<Msg>, change: str, label: str, on: bool) {
+    let track = v.style(ui.Style {
+        radius: 10.0, bg: .Some(ink(0x3a3a3au32)),
+        gradient: if on { .Some(ui.Gradient { from: ink(0x2f8fffu32), to: ink(0xa84dffu32) }) } else { .None }
+    })
+    let knob = v.style(ui.Style { radius: 8.0, bg: .Some(ink(WHITE)) })
+    let none = ui.Color.clear()
+    let hit = v.style(ui.Style { bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none), color: .Some(none), radius: 10.0 })
+    v.stack(change, ui.Box.fixed(34.0, 20.0)) { v =>
+        v.rect("track", ui.Box { w: .Fixed(34.0), h: .Fixed(20.0), style: track })
+        v.col("at", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: if on { 16.0 } else { 2.0 }, top: 2.0, right: 0.0, bottom: 0.0 } }) { v =>
+            v.rect("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: knob })
+        }
+        v.button_box("hit", label, .Fixed(34.0), .Fixed(20.0), hit, .Set { change: change.clone(), to: "", on: !on })
+    }
+}
+
+fn words(s: App, now: Settings, mut v: ui.View<Msg>) {
+    v.row("top", ui.Box { h: .Fixed(38.0), align: .Center, gap: 12.0 }) { v =>
+        let big = ui.Font.sized(23.0, ui.FACE_BOLD)
+        let field = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ink(WHITE)), font: big, pad: ui.Insets.zero() })
+        v.stack("add", ui.Box { h: .Fixed(32.0) }) { v =>
+            if s.word.value.is_empty() { v.text_box("hint", "Add a word", .Fill, .Fixed(32.0), text_style(mut v, 23.0, ui.FACE_BOLD, 0x6e6e6eu32)) }
+            v.text_field("word", "", s.word, ui.FieldSpec { h: .Fixed(32.0), font: .Some(big), style: field }) { move change => Msg.Typed { change: move change } }
+            v.on_key(.Enter, ui.Mods {}, .Add)
+        }
+        v.text("label", "Learn from chats", text_style(mut v, 15.0, ui.FACE_REGULAR, WHITE))
+        toggle(mut v, "learn", "Learn from chats", now.learn)
+    }
+    v.spacer("gap", .Fill, .Fixed(14.0))
+    v.scroll("wall", ui.Box.fill()) { v => wall(now.words, mut v) }
+}
+
+/// Bigger words are used more. Yours are blue to purple.
+fn wall(all: Vec<Word>, mut v: ui.View<Msg>) {
+    let n = all.len()
+    let i: u64 = 0u64
+    let yours: u64 = 0u64
+    let row: u64 = 0u64
+    while i < n {
+        // Fill one row, then draw it.
+        let from = i
+        let used: f32 = 0.0
+        let tall: f32 = 0.0
+        while i < n {
+            let wide = v.measure_text(all[i].text, font_of(all[i], i, yours)) + 18.0
+            if used > 0.0 && used + wide > WALL { break }
+            used += wide
+            tall = std.num.max<f32>(tall, size_of(all[i], i, yours) * 1.5)
+            if all[i].mine { yours += 1u64 }
+            i += 1u64
+        }
+        // Every one of yours comes before the learned ones.
+        v.row_ix(row, ui.Box { h: .Fixed(tall), gap: 18.0, align: .Baseline }) { v =>
+            for k in from..i { word(all[k], k, yours, mut v) }
+        }
+        row += 1u64
+    }
+}
+
+fn size_of(w: Word, i: u64, yours: u64) -> f32 {
+    if w.mine { std.num.max<f32>(19.0, 25.0 - i.to_f32() * 0.4) } else { std.num.max<f32>(15.0, 30.0 - (i - yours).to_f32() * 0.45) }
+}
+
+fn font_of(w: Word, i: u64, yours: u64) -> ui.Font {
+    let size = size_of(w, i, yours)
+    ui.Font.sized(size, if size > 20.0 { ui.FACE_BOLD } else { ui.FACE_MEDIUM })
+}
+
+fn word(w: Word, i: u64, yours: u64, mut v: ui.View<Msg>) {
+    let font = font_of(w, i, yours)
+    let tone = if !w.on { ink(0x4a4a4au32) } else if w.mine {
+        // Sways from blue to purple and back along the list.
+        let t = 0.5 + 0.5 * std.f32.sin(i.to_f32() * 0.9)
+        ui.Color.mix_srgb(ink(0x4fc3ffu32), ink(0xc06bffu32), t)
+    } else {
+        ui.Color.mix_srgb(ink(0xa6a6a6u32), ink(WHITE), (font.size_pt - 15.0) / 15.0)
+    }
+    let none = ui.Color.clear()
+    let st = v.style(ui.Style {
+        color: .Some(tone), bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none), pad: ui.Insets.zero(), font,
+        hover_color: .Some(ink(if w.on { 0x6a6a6au32 } else { WHITE })), pressed_color: .Some(ink(WHITE))
+    })
+    v.button_box(w.text, w.text, .Hug, .Fixed(font.size_pt * 1.4), st, .Set { change: "word", to: w.text.clone(), on: !w.on })
+}
+
+fn sounds(s: App, now: Settings, mut v: ui.View<Msg>) {
+    let names = ["kablow", "whoosh", "bonk"]
+    v.row("waves", ui.Box { gap: 24.0 }) { v =>
+        for i in 0u64..3u64 {
+            v.col_ix(i, ui.Box { gap: 8.0 }) { v =>
+                v.image("wave", ui.Size { w: window.wave.W, h: window.wave.H }, s.waves[i])
+                v.text("name", names[i], text_style(mut v, 15.0, ui.FACE_BOLD, WHITE))
+            }
+        }
+    }
+    v.spacer("gap", .Fill, .Fixed(28.0))
+    if !now.can_spot {
+        v.text("get", "Needs S2-Bonk by Superwhisper. The README says where to put it.", text_style(mut v, 15.0, ui.FACE_REGULAR, WHITE))
+        return
+    }
+    v.row("spot-row", ui.Box { h: .Fixed(40.0), align: .Center, justify: .SpaceBetween }) { v =>
+        v.text("label", "Spot sounds I make", text_style(mut v, 15.0, ui.FACE_REGULAR, WHITE))
+        toggle(mut v, "spot", "Spot sounds I make", now.spot)
+    }
+    if now.spot {
+        choices(mut v, "write", "Write it as", now.write, [Choice { label: "The sound", value: "clip" }, Choice { label: "[kablow]", value: "tag" }, Choice { label: "Nothing", value: "nothing" }])
+    }
+}
+
+fn models(now: Settings, mut v: ui.View<Msg>) {
+    v.col("list", ui.Box { gap: 20.0 }) { v =>
+        for i in 0u64..now.speech.len() {
+            let m = now.speech[i]
+            v.row_ix(i, ui.Box { h: .Fixed(40.0), align: .Center, justify: .SpaceBetween }) { v =>
+                link(mut v, "name", m.name, 25.0, m.on, .Set { change: "speech", to: m.file.clone(), on: true })
+                if m.on { speed(mut v, now.speech_ms) }
+            }
+        }
+        v.row("cleanup", ui.Box { h: .Fixed(40.0), align: .Center, gap: 18.0 }) { v =>
+            v.text_box("name", now.cleanup.name, .Fill, .Fixed(40.0), text_style(mut v, 25.0, if now.cleanup.on { ui.FACE_BOLD } else { ui.FACE_REGULAR }, if now.cleanup.on { WHITE } else { GREY }))
+            if now.cleanup.on { speed(mut v, now.cleanup_ms) }
+            toggle(mut v, "cleanup", now.cleanup.name, now.cleanup.on)
+        }
+    }
+}
+
+/// How long it took last time. Nothing until you've dictated with it.
+fn speed(mut v: ui.View<Msg>, ms: u64) {
+    if ms == 0u64 { return }
+    let tenths = (ms + 50u64) / 100u64
+    v.text("speed", "${tenths / 10u64}.${tenths % 10u64} s", text_style(mut v, 25.0, ui.FACE_BOLD, 0x86a0ffu32))
+}
+
+fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Open { page } => {
+            s.page = page
+            s.replay = page == Page.Recorder
+        }
+        .Set { change, to, on } => {
+            // A model from somewhere else can't be picked.
+            if change == "speech" && to.is_empty() { return cmds }
+            s.outbox.push(Change { change: move change, to: move to, on })
+        }
+        .Typed { change } => { let _ = s.word.apply_change(change) }
+        .Add => {
+            let word = s.word.value.trim()
+            if !word.is_empty() { s.outbox.push(Change { change: "word", to: word, on: true }) }
+            s.word.set("")
+        }
+    }
+    cmds
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost } { run() } }
+
+fn run() -> u8 needs { std.sys.Stdio, ui.WindowHost } {
+    let sh = ui.Window.open(W, H, "Murmur", .Dark, .Standard { min_w_pt: W, min_h_pt: H })
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    let scale = std.num.max<f32>(1.0, sh.ui_scale())
+    let app = App { demo: window.demo.Demo.new(scale) }
+    app.mark = mark(mut sh, scale)
+    for i in 0u64..3u64 { app.waves[i] = window.wave.picture(mut sh, i, scale) }
+    let scene = ui.Scene.open<Msg>(2048, W, H)
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let text = ui.OutlineText { advance: 8.5 }
+    let .Some(wake) = sh.watch_fd(0i32, EV_INPUT) else { return 3u8 }
+    defer wake.close()
+    let input = std.bytes.Bytes.new()
+    let start = ui.WindowHost.now_ns()
+    let open = true
+    while open && !scene.quit {
+        for i in 0u64..32u64 { ev[i].kind = 0u32 }
+        // Nothing moves unless the demo is playing, so mostly it sleeps.
+        let busy = scene.wants_frame() || (app.demo.running && app.page == Page.Recorder)
+        open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
+            sh.poll_inputs_with(if busy { 16u64 } else { 60000u64 }, mut into, mut scene, mut app, text, draw, on)
+        }
+        if !open { break }
+        let ready = false
+        for i in 0u64..32u64 { if ev[i].kind == EV_INPUT { ready = true } }
+        if ready {
+            let n = std.sys.Stdio.read_in(mut input) catch { _ => 0u64 }
+            if n == 0u64 { return 0u8 }
+            if read_settings(mut input, mut app) { scene.invalidate() }
+            let _ = wake.rearm()
+        }
+        for i in 0u64..app.outbox.len() {
+            let line = "${std.json.encode<Change>(app.outbox[i])}\n"
+            std.sys.Stdio.write_out(line) catch { _ => { return 0u8 } }
+        }
+        app.outbox = Vec.new<Change>()
+
+        let t = ((ui.WindowHost.now_ns() - start) / 1000u64).to_f32() / 1000000.0
+        if app.replay {
+            app.replay = false
+            if app.settings is .Some(now) {
+                let (in_recorder, size, position) = (now.place == "window", now.size.clone(), now.position.clone())
+                app.demo.play(t, in_recorder, size, position)
+            }
+        }
+        if app.demo.running && app.page == Page.Recorder {
+            app.demo.step(mut sh, t)
+            scene.invalidate()
+        }
+        let kind = scene.step_host_with(app, mut sh, draw)
+        if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut scene, kind, true) }
+    }
+    0u8
+}
+
+/// The newest complete line wins. True if there was one.
+fn read_settings(mut input: std.bytes.Bytes, mut app: App) -> bool {
+    let all = input.view_of()
+    let from: u64 = 0u64
+    let latest: Option<Settings> = .None
+    for i in 0u64..all.len {
+        if all[i] == '\n' {
+            if parse(all[from..i]) is .Some(new) { latest = .Some(new) }
+            from = i + 1u64
+        }
+    }
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(all[from..all.len])
+    input = move rest
+    let .Some(new) = move latest else { return false }
+    let moved = if app.settings is .Some(old) {
+        !(old.place == new.place && old.size == new.size && old.position == new.position)
+    } else { true }
+    if moved { app.replay = true }
+    app.settings = .Some(move new)
+    true
+}
+
+fn parse(line: [u8]) -> Option<Settings> {
+    try { Option<Settings>.Some(std.json.decode_bytes<Settings>(line)?) } catch { std.json.Bad { .. } => .None }
+}
+
+/// A still of the silk, for the corner.
+fn mark(mut sh: ui.Window, scale: f32) -> ui.ImageId needs { ui.WindowHost } {
+    let silk = window.silk.Silk.bare((84.0 * scale).to_u64(), (32.0 * scale).to_u64())
+    let bands: [f32; 5] = [0.9, 0.85, 0.95, 0.85, 0.8]
+    silk.hear(bands[0u64..5u64])
+    for i in 0u64..64u64 { silk.draw(2.0 + i.to_f32() / 60.0, false, false) }
+    sh.replace_image(ui.ImageId.none(), silk.pixels.view_of(), silk.width(), silk.height())
+}

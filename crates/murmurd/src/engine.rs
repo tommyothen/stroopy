@@ -3,7 +3,7 @@
 //! Local models run in `llama-server` child processes, so a model crash can't
 //! take the daemon down with it. The next request starts a crashed server again.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use murmur_core::config::Engine;
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -13,6 +13,9 @@ use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
 const START_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How many tokens a local model can read and write in one go.
+pub const CONTEXT: u32 = 4096;
 
 /// One model slot. `post` works the same for local and remote models.
 pub struct Client {
@@ -30,7 +33,7 @@ struct Server {
 impl Client {
     pub fn new(engine: Engine, llama_server: PathBuf) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: http(&engine),
             engine,
             llama_server,
             local: Mutex::new(None),
@@ -48,6 +51,10 @@ impl Client {
             Engine::Local { .. } => "local",
             Engine::Api { model, .. } => model,
         }
+    }
+
+    pub fn is_local(&self) -> bool {
+        matches!(self.engine, Engine::Local { .. })
     }
 
     /// Starts a POST to an endpoint such as `chat/completions`.
@@ -89,7 +96,8 @@ impl Client {
         let mut command = Command::new(&self.llama_server);
         command
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
-            .args(["--parallel", "1", "--ctx-size", "4096", "--jinja"])
+            .args(["--parallel", "1", "--jinja"])
+            .args(["--ctx-size", &CONTEXT.to_string()])
             .arg("--model")
             .arg(model)
             .stdin(Stdio::null())
@@ -151,12 +159,59 @@ impl Server {
     }
 }
 
-/// Turns an HTTP error into one that includes the server's explanation.
+/// What you say goes to the address you chose and nowhere else, so redirects are
+/// never followed, and models on this machine are never reached through a proxy.
+fn http(engine: &Engine) -> reqwest::Client {
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    let client = match engine {
+        Engine::Api { url, .. } if !on_this_machine(url) => client,
+        _ => client.no_proxy(),
+    };
+    client.build().expect("the settings are fixed")
+}
+
+fn on_this_machine(url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or_default();
+    let host = host.trim_matches(['[', ']']);
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.to_canonical().is_loopback())
+}
+
+/// Errors leave out the reply, because servers can repeat what you said in it.
 pub async fn json<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> Result<T> {
     let status = response.status();
     let body = response.text().await?;
     if !status.is_success() {
-        bail!("{status}: {}", body.chars().take(300).collect::<String>());
+        bail!("the model server said {status}");
     }
-    serde_json::from_str(&body).context("unexpected reply from the model server")
+    serde_json::from_str(&body).map_err(|_| anyhow!("unexpected reply from the model server"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_which_addresses_are_this_machine() {
+        for url in [
+            "http://127.0.0.1:1/v1",
+            "http://localhost:80",
+            "http://[::1]:8/v1",
+        ] {
+            assert!(on_this_machine(url), "{url}");
+        }
+        for url in [
+            "http://localhost.example.com",
+            "https://api.example.com/v1",
+            "nonsense",
+        ] {
+            assert!(!on_this_machine(url), "{url}");
+        }
+    }
 }
