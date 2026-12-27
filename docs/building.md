@@ -38,6 +38,54 @@ Outside NixOS, NVIDIA cards use the driver your distribution installed. The
 first dictation takes a while as the card prepares its shaders; later ones do
 not.
 
+## Releases
+
+`packaging/build.sh` builds `stroopy-x86_64-linux.tar.gz` and its `.sha256` file
+into `packaging/out`. It only needs Docker, never touches `target/`, and is
+exactly what CI runs. The first build is slow because it compiles `llama.cpp` and
+`wgpu-native`.
+
+To cut a release:
+
+1. Set `version` under `[workspace.package]` in `Cargo.toml`, run `cargo check`
+   to update `Cargo.lock`, and commit both.
+2. Push the commit, then tag it: `git tag v0.5.0 && git push origin v0.5.0`.
+3. `.github/workflows/release.yml` builds the tarball and publishes it. It stops
+   if the tag and `Cargo.toml` disagree.
+
+The tarball unpacks straight into `~/.local`:
+
+```sh
+mkdir -p ~/.local
+tar -xzf stroopy-x86_64-linux.tar.gz -C ~/.local
+~/.local/bin/stroopy settings
+```
+
+The first run fetches the models, sets up a key and starts the systemd unit.
+
+`bin/stroopy` and `bin/stroopyd` are small launchers. The programs, their
+helpers, `llama-server` and the libraries live in `lib/stroopy`, which the
+launchers put first on `PATH`. To use a `llama-server` of your own, set
+`llama_server` in `config.toml` to its full path. The desktop entry and the
+systemd unit expect `~/.local`. The licences are in `share/licenses/stroopy`.
+
+It is built on Debian 12, so it needs glibc 2.36 or newer: Debian 12, Ubuntu
+24.04, Fedora 37 or anything later. It does not run on musl, and NixOS should
+use the flake. These come from the distribution:
+
+- A Wayland desktop with a Vulkan driver and the Vulkan loader. The windows also
+  use the desktop's own fontconfig, FreeType, HarfBuzz, libwayland, libxcb and
+  libxkbcommon, and won't draw without at least one sans-serif font installed.
+- `pw-record` and `pw-dump` from PipeWire, `wtype` and `wl-clipboard`.
+- `curl` and `sha256sum`, only to fetch the models the first time.
+- `gdbus` from GLib, to follow the desktop's light or dark theme.
+- `grim` and `tesseract` with its English data, only for reading words off the
+  screen.
+
+The versions at the top of `packaging/build.sh` match the ones Nix builds with,
+so change them together. If a build fails because a library is neither bundled
+nor expected on a desktop, bundle it or add it to the list above.
+
 ## How it is put together
 
 Each part runs in its own process so a crash in a model server, a window or

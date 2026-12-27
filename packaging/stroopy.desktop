@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Stroopy
+Comment=Voice typing
+# Not every desktop has ~/.local/bin on PATH.
+Exec=sh -c "exec ~/.local/bin/stroopy settings"
+Icon=stroopy
+Categories=Utility;
