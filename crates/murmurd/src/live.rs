@@ -3,10 +3,12 @@
 use crate::{
     audio::{self, Samples, SAMPLE_RATE},
     long,
+    rewind::Update,
     transcriber::Transcriber,
 };
 use anyhow::Result;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
+use tokio::{sync::mpsc, task::JoinHandle};
 
 /// New sound worth transcribing again for.
 const STEP: usize = SAMPLE_RATE / 4;
@@ -14,12 +16,40 @@ const STEP: usize = SAMPLE_RATE / 4;
 /// pass stays quick however long you talk.
 const WINDOW: usize = 14 * SAMPLE_RATE;
 
-/// Calls `show` with everything said so far, until the task is stopped.
-pub async fn run(transcriber: &Transcriber, samples: Samples, show: impl Fn(String)) -> Result<()> {
-    let mut settled = String::new();
-    let mut from = 0;
-    let mut heard = 0;
-    let mut last = String::new();
+/// Listens from one point in the recording on. Rewinding starts a new one, so
+/// nothing the old one was still working out can appear afterwards.
+pub struct Live {
+    pub updates: mpsc::UnboundedReceiver<Update>,
+    task: JoinHandle<()>,
+}
+
+impl Live {
+    pub fn start(transcriber: Arc<Transcriber>, samples: Samples, from: usize) -> Self {
+        let (show, updates) = mpsc::unbounded_channel();
+        let task = tokio::spawn(async move {
+            if let Err(error) = run(&transcriber, samples, from, show).await {
+                tracing::warn!("no live words: {error:#}");
+            }
+        });
+        Self { updates, task }
+    }
+}
+
+/// The live words stop with the recording, however it ends.
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn run(
+    transcriber: &Transcriber,
+    samples: Samples,
+    mut from: usize,
+    show: mpsc::UnboundedSender<Update>,
+) -> Result<()> {
+    let mut heard = from;
+    let mut last = None;
     let mut started = false;
     loop {
         tokio::time::sleep(Duration::from_millis(60)).await;
@@ -34,28 +64,28 @@ pub async fn run(transcriber: &Transcriber, samples: Samples, show: impl Fn(Stri
         if !audio::has_speech(&sound) {
             continue;
         }
+        let mut update = Update::new(from);
         let mut rest = &sound[..];
         if sound.len() > WINDOW {
             let cut = long::pause(&sound, WINDOW / 3, WINDOW - 2 * SAMPLE_RATE);
             let text = transcriber.transcribe(&sound[..cut]).await?.text;
-            settled = join(&settled, &text);
+            update.append(&text, &sound[..cut], from);
             from += cut;
             rest = &sound[cut..];
         }
         let text = transcriber.transcribe(rest).await?.text;
-        let text = join(&settled, &text);
         // From half a second of sound the model guesses things like "Thank you".
         // Wait until two passes start with the same word.
-        started |= first_word(&text).is_some_and(|word| Some(word) == first_word(&last));
+        let first = first_word(&text);
+        started |= rest.len() < sound.len() || (first.is_some() && first == last);
+        last = first;
         if started {
-            show(unfinished(&text).to_owned());
+            update.append(unfinished(&text), rest, from);
+            if show.send(update).is_err() {
+                return Ok(());
+            }
         }
-        last = text;
     }
-}
-
-fn join(a: &str, b: &str) -> String {
-    [a, b].join(" ").trim().to_owned()
 }
 
 fn first_word(text: &str) -> Option<String> {

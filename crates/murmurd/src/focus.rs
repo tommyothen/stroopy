@@ -46,10 +46,14 @@ impl Events {
         Ok(Self(BufReader::new(stream).lines()))
     }
 
+    pub async fn next(&mut self) -> Result<String> {
+        self.0.next_line().await?.context("Hyprland went away")
+    }
+
     /// Waits for you to move to another window, and returns its address.
     pub async fn next_window(&mut self) -> Result<String> {
         loop {
-            let line = self.0.next_line().await?.context("Hyprland went away")?;
+            let line = self.next().await?;
             if let Some(address) = line.strip_prefix("activewindowv2>>") {
                 return Ok(address.to_owned());
             }
@@ -59,7 +63,7 @@ impl Events {
     /// Waits for you to move between windows or tabs. False if `window` closed.
     pub async fn moved(&mut self, window: &Window) -> Result<bool> {
         loop {
-            let line = self.0.next_line().await?.context("Hyprland went away")?;
+            let line = self.next().await?;
             let Some((name, details)) = line.split_once(">>") else {
                 continue;
             };

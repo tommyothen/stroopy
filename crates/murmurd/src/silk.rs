@@ -180,6 +180,10 @@ pub struct Silk {
     /// The same, without the part of that word that was there already.
     new_letters: usize,
     words: usize,
+    /// You took words back or restored some, and the cursor hasn't moved yet.
+    rewound: bool,
+    /// How hard it is running back, or on if above 0. Fades quickly.
+    pull: f32,
     words_per_sec: f32,
     pace: Soft,
     /// The strip under this line, and the one under the line before.
@@ -210,6 +214,8 @@ impl Silk {
             fresh_letters: 0,
             new_letters: 0,
             words: 0,
+            rewound: false,
+            pull: 0.0,
             words_per_sec: 0.0,
             pace: Soft([0.0; 3]),
             here: Picture::default(),
@@ -251,7 +257,17 @@ impl Silk {
         if self.words > 0 {
             self.words_per_sec += words.saturating_sub(self.words) as f32 / PACE_OVER;
         }
-        self.words = self.words.max(words);
+        self.words = if self.rewound {
+            words
+        } else {
+            self.words.max(words)
+        };
+    }
+
+    /// You took a word back, or restored one.
+    pub fn rewind(&mut self, back: bool) {
+        self.rewound = true;
+        self.pull = if back { -1.0 } else { 1.0 };
     }
 
     /// Takes where the cursor is along the strip, and how tall it is. True if it
@@ -298,11 +314,17 @@ impl Silk {
             lines.right = lines.right.max(lines.cursor + stayed);
             lines.before = Some(lines.shift);
             lines.shift += lines.right - lines.left;
-        } else if let (Some(before), true) = (lines.before, -back > 60.0 + 2.0 * added) {
-            // A rewritten word pulled it back up a line.
+        } else if let (Some(before), true) = (
+            lines.before.or(self
+                .rewound
+                .then_some(lines.shift - (lines.right - lines.left))),
+            -back > 60.0 + 2.0 * added,
+        ) {
+            // A rewritten word pulled it back up a line, or you took one back.
             lines.shift = before;
             lines.before = None;
         }
+        self.rewound = false;
         lines.cursor = x;
         lines.right = lines.right.max(x);
         (self.fresh_letters, self.new_letters) = (0, 0);
@@ -346,7 +368,8 @@ impl Silk {
         self.levels.push_front(level);
         self.levels.truncate(TRAVEL + 1);
         let loud = (level[0] + level[1] + level[2]) / 3.0;
-        self.flow += dt * (0.75 + loud * 1.1);
+        self.flow += dt * (0.75 + loud * 1.1 + self.pull * 9.0);
+        self.pull *= (-dt / 0.12).exp();
         self.words_per_sec *= (-dt / PACE_OVER).exp();
         let pace = self.pace.follow(self.words_per_sec * 60.0, 0.3, dt);
 

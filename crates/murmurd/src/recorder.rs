@@ -10,7 +10,8 @@ use crate::{
     ipc::IpcServer,
     kept::{self, Kept},
     levels::Analyzer,
-    live,
+    live::Live,
+    rewind::{Keys, Tape},
     sounds::Sounds,
     textbox::TextBox,
     transcriber::Transcriber,
@@ -37,16 +38,8 @@ struct Take {
     microphone: Microphone,
     analyzer: Analyzer,
     live: Live,
+    tape: Tape,
     started_in: JoinHandle<Option<Window>>,
-}
-
-struct Live(AbortHandle);
-
-/// The live words stop with the recording, however it ends.
-impl Drop for Live {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
 }
 
 /// The loaded models. Changing one in the settings swaps the whole set.
@@ -71,7 +64,8 @@ impl Models {
 
 pub async fn run(mut cfg: Config) -> Result<()> {
     let (command_tx, mut commands) = mpsc::channel(16);
-    let ipc = Arc::new(IpcServer::new(command_tx));
+    let ipc = Arc::new(IpcServer::new(command_tx.clone()));
+    let rewind_keys = Keys::start(command_tx);
     let listener = ipc.bind(&cfg.ipc.socket_path)?;
     tokio::spawn({
         let ipc = Arc::clone(&ipc);
@@ -120,9 +114,17 @@ pub async fn run(mut cfg: Config) -> Result<()> {
         )),
         Err(error) => tracing::warn!("can't look for unfinished recordings: {error:#}"),
     }
+    let show = |tape: &Tape| {
+        let text = tape.text();
+        if let Some(textbox) = &textbox {
+            textbox.show(text.clone());
+        }
+        ipc.send(Event::Words { text });
+    };
     tracing::info!("ready");
 
     loop {
+        rewind_keys.set(take.is_some());
         let mut reply = None;
         let command = tokio::select! {
             request = commands.recv() => match request {
@@ -132,6 +134,13 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 }
                 None => break,
             },
+            Some(update) = async { take.as_mut()?.live.updates.recv().await } => {
+                if let Some(take) = &mut take {
+                    take.tape.show(update);
+                    show(&take.tape);
+                }
+                continue;
+            }
             _ = tick.tick(), if take.is_some() => {
                 let Some(take) = &mut take else { continue };
                 if !take.microphone.ended() {
@@ -166,24 +175,10 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                         if let (Some(textbox), Place::Cursor) = (&textbox, cfg.recorder.place) {
                             textbox.open(cfg.recorder.size);
                         }
-                        let live = tokio::spawn({
-                            let samples = Arc::clone(&microphone.samples);
-                            let transcriber = Arc::clone(&models.transcriber);
-                            let (ipc, textbox) = (Arc::clone(&ipc), textbox.clone());
-                            async move {
-                                let show = |text: String| {
-                                    if let Some(textbox) = &textbox {
-                                        textbox.show(text.clone());
-                                    }
-                                    ipc.send(Event::Words { text });
-                                };
-                                if let Err(error) = live::run(&transcriber, samples, show).await {
-                                    tracing::warn!("no live words: {error:#}");
-                                }
-                            }
-                        });
+                        let samples = Arc::clone(&microphone.samples);
                         take = Some(Take {
-                            live: Live(live.abort_handle()),
+                            live: Live::start(Arc::clone(&models.transcriber), samples, 0),
+                            tape: Tape::default(),
                             microphone,
                             analyzer: Analyzer::new(),
                             started_in,
@@ -193,16 +188,34 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                     Err(error) => ipc.error(&error),
                 }
             }
+            (command @ (Command::Rewind | Command::Forward), mut running) => {
+                if let Some(take) = &mut running {
+                    let samples = &take.microphone.samples;
+                    let back = command == Command::Rewind;
+                    let from = take.tape.turn(back, &mut samples.lock().unwrap());
+                    if let Some(from) = from {
+                        let transcriber = Arc::clone(&models.transcriber);
+                        take.live = Live::start(transcriber, Arc::clone(samples), from);
+                        if let Some(textbox) = &textbox {
+                            textbox.rewind(back);
+                        }
+                        show(&take.tape);
+                    }
+                }
+                take = running;
+            }
             (
                 Command::Stop | Command::Toggle,
                 Some(Take {
                     microphone,
                     live,
+                    tape,
                     started_in,
                     ..
                 }),
             ) => {
                 drop(live);
+                let edit = tape.finish();
                 let give_up = || {
                     if let Some(textbox) = &textbox {
                         textbox.close();
@@ -212,7 +225,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 let started_in = started_in.await.ok().flatten();
                 let target = Target::of(started_in, textbox.as_ref()).await;
                 match microphone.close().await {
-                    Ok(samples) if audio::has_speech(&samples) => {
+                    Ok(samples) if !edit.kept.is_empty() || audio::has_speech(&samples) => {
                         if let Some(textbox) = &textbox {
                             textbox.calm(true);
                         }
@@ -222,6 +235,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                             .ok();
                         models.jobs.send(Job::Dictation {
                             samples,
+                            edit,
                             target,
                             kept,
                         })?;

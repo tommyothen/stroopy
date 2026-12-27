@@ -76,6 +76,7 @@ enum Request {
     /// Opens it to finish an earlier dictation, without silk.
     Reopen,
     Show(String),
+    Rewind(bool),
     Levels(Vec<f32>),
     Calm(bool),
     /// You're in another window.
@@ -158,6 +159,11 @@ impl TextBox {
     /// Replaces the unfinished words.
     pub fn show(&self, text: String) {
         self.send(Request::Show(text));
+    }
+
+    /// Runs the silk back, or on again. Call it before `show`.
+    pub fn rewind(&self, back: bool) {
+        self.send(Request::Rewind(back));
     }
 
     pub fn levels(&self, bands: Vec<f32>) {
@@ -519,6 +525,7 @@ impl State {
                 self.text = text;
                 self.show();
             }
+            Request::Rewind(back) => self.silk.rewind(back),
             Request::Levels(bands) => self.silk.hear(&bands),
             Request::Calm(on) => self.calm = on,
             Request::Moved => self.moved = self.session.is_some().then(Instant::now),

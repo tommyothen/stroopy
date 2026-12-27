@@ -6,6 +6,7 @@
 
 use crate::{
     audio,
+    rewind::Word,
     transcriber::{Said, Transcriber},
 };
 use anyhow::{Context, Result};
@@ -42,6 +43,7 @@ struct Helper {
 }
 
 /// What was said, with the sounds taken out of it.
+#[derive(Default)]
 pub struct Heard {
     /// Has a stand-in where each tag goes.
     text: String,
@@ -56,6 +58,8 @@ pub struct Sound {
     /// Such as "kablow", or "sound" if it isn't clear how to spell it.
     pub name: String,
     pub samples: Vec<f32>,
+    /// Where it was, from start to end.
+    at: (usize, usize),
 }
 
 /// Finished text, cut where the sounds go.
@@ -143,15 +147,7 @@ impl Sounds {
 
     pub async fn transcribe(&self, transcriber: &Transcriber, samples: &[f32]) -> Result<Heard> {
         let cfg = self.cfg.lock().unwrap().clone();
-        let spans = if cfg.spot {
-            // Dictation matters more than sounds.
-            self.find(&cfg, samples).await.unwrap_or_else(|error| {
-                tracing::warn!("can't spot sounds: {error:#}");
-                Vec::new()
-            })
-        } else {
-            Vec::new()
-        };
+        let spans = self.spot(&cfg, samples).await;
         if spans.is_empty() {
             let Said { text, missed } = transcriber.transcribe(samples).await?;
             return Ok(Heard {
@@ -170,11 +166,13 @@ impl Sounds {
         for (start, end) in spans {
             words.extend(said(transcriber, &samples[from..start], &mut missed).await?);
             if cfg.write != SoundText::Nothing {
+                let at = (start, end);
                 let samples = samples[start..end].to_vec();
                 words.push(STAND_IN.to_owned());
                 sounds.push(Sound {
                     name: name(&transcriber.transcribe(&samples).await?.text),
                     samples,
+                    at,
                 });
             }
             from = end;
@@ -188,6 +186,52 @@ impl Sounds {
                 SoundText::Clip => cfg.clip_apps,
                 SoundText::Tag | SoundText::Nothing => Vec::new(),
             },
+        })
+    }
+
+    /// Leaves the words you kept as they are, and transcribes what came after.
+    pub async fn transcribe_after(
+        &self,
+        transcriber: &Transcriber,
+        kept: &[Word],
+        samples: &[f32],
+    ) -> Result<Heard> {
+        let Some(end) = kept.last().map(|word| word.end) else {
+            return self.transcribe(transcriber, samples).await;
+        };
+        let (before, after) = samples.split_at(end.min(samples.len()));
+        let mut heard = if audio::has_speech(after) {
+            self.transcribe(transcriber, after).await?
+        } else {
+            Heard::default()
+        };
+        // The live words have what the speech model made of any sounds, so look for
+        // those now.
+        let cfg = self.cfg.lock().unwrap().clone();
+        let first = if self.spot(&cfg, before).await.is_empty() {
+            Heard::default()
+        } else {
+            self.transcribe(transcriber, before).await?
+        };
+        let spans: Vec<_> = first.sounds.iter().map(|sound| sound.at).collect();
+        let mut words = swap_in(kept, &spans);
+        words.push(&heard.text);
+        heard.text = words.join(" ").trim().to_owned();
+        heard.sounds.splice(..0, first.sounds);
+        if heard.clip_apps.is_empty() {
+            heard.clip_apps = first.clip_apps;
+        }
+        Ok(heard)
+    }
+
+    async fn spot(&self, cfg: &SoundsConfig, samples: &[f32]) -> Vec<(usize, usize)> {
+        if !cfg.spot {
+            return Vec::new();
+        }
+        // Dictation matters more than sounds.
+        self.find(cfg, samples).await.unwrap_or_else(|error| {
+            tracing::warn!("can't spot sounds: {error:#}");
+            Vec::new()
         })
     }
 
@@ -252,6 +296,26 @@ async fn said(
     Ok((!text.is_empty()).then(|| text.to_owned()))
 }
 
+/// Puts stand-ins where the sounds were, in place of what the speech model made
+/// of them.
+fn swap_in<'a>(words: &'a [Word], sounds: &[(usize, usize)]) -> Vec<&'a str> {
+    let mut swapped = Vec::new();
+    let mut sounds = sounds.iter().peekable();
+    let mut start = 0;
+    for word in words {
+        let middle = usize::midpoint(start, word.end);
+        start = word.end;
+        while sounds.next_if(|&&(_, to)| to <= middle).is_some() {
+            swapped.push(STAND_IN);
+        }
+        if sounds.peek().is_none_or(|&&(from, _)| middle < from) {
+            swapped.push(&word.text[..]);
+        }
+    }
+    swapped.extend(sounds.map(|_| STAND_IN));
+    swapped
+}
+
 /// Spelt the way the speech model heard it, unless that was an ordinary word or
 /// a whole phrase, which means it was guessing.
 fn name(heard: &str) -> String {
@@ -280,6 +344,7 @@ mod tests {
                 .map(|name| Sound {
                     name: name.into(),
                     samples: Vec::new(),
+                    at: (0, 0),
                 })
                 .into(),
             clip_apps: vec!["t3code".into()],
@@ -291,6 +356,25 @@ mod tests {
         assert_eq!(cleaned.unwrap(), "It goes [bing], then [sound].");
         assert_eq!(heard.tag("It goes Kablow."), None);
         assert_eq!(heard.raw(), "it goes [bing] then [sound]");
+    }
+
+    #[test]
+    fn sounds_replace_what_was_heard_of_them() {
+        let words = [
+            ("it", 10),
+            ("goes", 30),
+            ("cab", 40),
+            ("low", 50),
+            ("twice", 70),
+        ];
+        let words = words.map(|(text, end)| Word {
+            text: text.into(),
+            end,
+        });
+        let swapped = |sounds: &[_]| swap_in(&words, sounds).join(" ");
+        assert_eq!(swapped(&[]), "it goes cab low twice");
+        assert_eq!(swapped(&[(30, 50)]), "it goes Kablow twice");
+        assert_eq!(swapped(&[(70, 90)]), "it goes cab low twice Kablow");
     }
 
     #[test]

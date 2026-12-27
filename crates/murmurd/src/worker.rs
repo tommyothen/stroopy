@@ -7,6 +7,7 @@ use crate::{
     ipc::{IpcServer, Reply},
     kept::{self, Kept},
     paste,
+    rewind::Edit,
     sounds::{Heard, Sounds},
     speech,
     textbox::TextBox,
@@ -25,6 +26,8 @@ pub enum Job {
     Dictation {
         /// 16 kHz mono.
         samples: Vec<f32>,
+        /// What you took back while talking.
+        edit: Edit,
         target: Target,
         /// None if it couldn't be saved.
         kept: Option<Kept>,
@@ -96,9 +99,10 @@ impl Worker {
         let (answer, reply) = match job {
             Job::Dictation {
                 samples,
+                edit,
                 target,
                 kept,
-            } => return self.dictate(&samples, target, kept).await,
+            } => return self.dictate(&samples, &edit, target, kept).await,
             Job::File(path, reply) => (self.file(&path).await, reply),
             Job::Recover(reply) => (self.recover().await, reply),
         };
@@ -109,8 +113,8 @@ impl Worker {
         let _ = reply.send(answer);
     }
 
-    async fn dictate(&self, samples: &[f32], target: Target, kept: Option<Kept>) {
-        let finished = match self.finish(samples).await {
+    async fn dictate(&self, samples: &[f32], edit: &Edit, target: Target, kept: Option<Kept>) {
+        let finished = match self.finish(samples, edit).await {
             Ok(finished) if finished.heard.is_empty() => Err(anyhow!("no words in that")),
             finished => finished,
         };
@@ -150,7 +154,7 @@ impl Worker {
 
     async fn file(&self, path: &Path) -> Result<Event> {
         let samples = speech::from_wav(path).with_context(|| path.display().to_string())?;
-        let finished = self.finish(&samples).await?;
+        let finished = self.finish(&samples, &Edit::default()).await?;
         self.ipc.set_speed(finished.speech_ms, finished.cleanup_ms);
         Ok(Event::Done {
             raw: finished.heard.raw(),
@@ -168,7 +172,7 @@ impl Worker {
                 tracing::warn!("a kept recording can't be read");
                 continue;
             };
-            let finished = self.finish(&samples).await?;
+            let finished = self.finish(&samples, &Edit::default()).await?;
             if finished.heard.is_empty() {
                 continue;
             }
@@ -189,14 +193,18 @@ impl Worker {
         })
     }
 
-    async fn finish(&self, samples: &[f32]) -> Result<Finished> {
+    async fn finish(&self, samples: &[f32], edit: &Edit) -> Result<Finished> {
         let started = Instant::now();
-        let heard = self.sounds.transcribe(&self.transcriber, samples).await?;
+        let heard = self
+            .sounds
+            .transcribe_after(&self.transcriber, &edit.kept, samples)
+            .await?;
         let speech_ms = started.elapsed().as_millis() as u64;
 
         let started = Instant::now();
         // Fixed again afterwards, as cleanup can change a word back.
-        let cleaned = self.transcriber.fix(&self.clean(heard.text()).await);
+        let cleaned = self.clean(heard.text(), !edit.is_empty()).await;
+        let cleaned = edit.enforce(heard.text(), &self.transcriber.fix(&cleaned));
         let text = heard.tag(&cleaned).unwrap_or_else(|| heard.raw());
         let cleanup_ms = started.elapsed().as_millis() as u64;
 
@@ -212,9 +220,11 @@ impl Worker {
     }
 
     /// Falls back to the raw transcript, because rough text beats no text.
-    async fn clean(&self, raw: &str) -> String {
+    /// Text you `edited` always needs it, for the join between old and new.
+    async fn clean(&self, raw: &str, edited: bool) -> String {
         let cfg = &self.cfg.cleanup;
-        if !cfg.enabled || raw.is_empty() || cleanup::is_clean(cfg, raw) {
+        let skip = !edited && cleanup::is_clean(cfg, raw);
+        if !cfg.enabled || raw.is_empty() || skip {
             return raw.to_owned();
         }
         // Long dictation has more to write, about 1000 characters a minute.

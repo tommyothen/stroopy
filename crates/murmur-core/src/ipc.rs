@@ -12,6 +12,10 @@ pub enum Command {
     /// Stop recording, then transcribe and paste.
     Stop,
     Toggle,
+    /// Take back the last word on screen.
+    Rewind,
+    /// Bring back a word you took back.
+    Forward,
     /// Stop recording and throw it away.
     Cancel,
     /// Put waiting text where you are now.

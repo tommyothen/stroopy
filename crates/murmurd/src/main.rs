@@ -10,6 +10,7 @@ mod live;
 mod long;
 mod paste;
 mod recorder;
+mod rewind;
 mod silk;
 mod sounds;
 mod speech;
