@@ -79,6 +79,8 @@ enum Request {
     Rewind(bool),
     Levels(Vec<f32>),
     Calm(bool),
+    /// Hides the silk, or brings it back.
+    Hide(bool),
     /// You're in another window.
     Moved,
     /// Replies false if there is no text box.
@@ -173,6 +175,11 @@ impl TextBox {
     /// True once you stop talking and the finished text is on its way.
     pub fn calm(&self, on: bool) {
         self.send(Request::Calm(on));
+    }
+
+    /// Hides the silk without letting go of the text box, or brings it back.
+    pub fn hide(&self, on: bool) {
+        self.send(Request::Hide(on));
     }
 
     pub fn reopen(&self) {
@@ -528,6 +535,15 @@ impl State {
             Request::Rewind(back) => self.silk.rewind(back),
             Request::Levels(bands) => self.silk.hear(&bands),
             Request::Calm(on) => self.calm = on,
+            Request::Hide(on) => {
+                self.bare = on;
+                if let (true, Some(session)) = (on, &mut self.session) {
+                    for sheet in [&mut session.above, &mut session.here] {
+                        sheet.pixels.fill(0);
+                        sheet.show(0..sheet.size[0])?;
+                    }
+                }
+            }
             Request::Moved => self.moved = self.session.is_some().then(Instant::now),
             Request::Leave(reply) => {
                 let _ = reply.send(std::mem::take(&mut self.shown));

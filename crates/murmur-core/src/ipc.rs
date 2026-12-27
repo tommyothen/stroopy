@@ -81,6 +81,11 @@ pub enum Event {
         /// For how long so far.
         ms: u64,
     },
+    /// Whether the microphone turned out to be muted. It keeps listening, in case
+    /// you unmute it.
+    Muted {
+        on: bool,
+    },
     /// Loudness per frequency band, 0 to 1, low to high. About 30 a second.
     Levels {
         bands: Vec<f32>,
@@ -133,6 +138,7 @@ impl Event {
             Self::Hello { .. }
             | Self::Idle
             | Self::Recording { .. }
+            | Self::Muted { .. }
             | Self::Processing
             | Self::Finished { .. }
             | Self::Error { .. } => Some(Topic::State),

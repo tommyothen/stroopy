@@ -8,6 +8,7 @@ mod kept;
 mod levels;
 mod live;
 mod long;
+mod mute;
 mod paste;
 mod recorder;
 mod rewind;

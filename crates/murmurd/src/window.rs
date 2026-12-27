@@ -51,7 +51,12 @@ pub async fn run(
                 _ => false,
             };
         }
-        if hidden && !matches!(event, Event::Error { .. } | Event::Idle) {
+        if hidden
+            && !matches!(
+                event,
+                Event::Error { .. } | Event::Muted { .. } | Event::Idle
+            )
+        {
             continue;
         }
         let gone = window

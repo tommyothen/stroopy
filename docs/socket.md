@@ -44,6 +44,7 @@ never need to ask.
 | --- | --- | --- |
 | `{"event":"hello","protocol":1,"app":"Custard","version":"0.5.0"}` | always | Who you're talking to |
 | `{"event":"recording","ms":0}` | `state` | Listening, and for how long so far |
+| `{"event":"muted","on":true}` | `state` | The microphone is muted, or no longer is. It's still listening, in case that changes |
 | `{"event":"processing"}` | `state` | Transcribing and tidying up |
 | `{"event":"idle"}` | `state` | Nothing going on |
 | `{"event":"finished","result":"typed"}` | `state` | How a dictation ended, see below |

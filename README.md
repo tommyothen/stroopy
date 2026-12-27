@@ -117,6 +117,10 @@ pass. When you let go, Custard runs the final transcription, fixes
 underlined words for the finished text. You can start talking again while the
 previous dictation is still being transcribed.
 
+If that microphone is muted, or its volume is zero, "Your microphone is muted"
+appears straight away. Unmute it while you still hold the key and it starts
+listening. `murmurd` never changes your sound settings.
+
 To take words back while you're still talking, press Backspace or Left. Each press
 removes the last word on screen, and Right brings it back. A mouse wheel does the
 same, but two-finger scrolling doesn't. Keep talking and the new words go in their

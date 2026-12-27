@@ -2,11 +2,15 @@
 //!
 //! `pw-record` picks the device and converts it to what speech models expect.
 
+use crate::mute;
 use anyhow::{bail, Context, Result};
 use murmur_core::{COMMAND, NAME};
 use std::{
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 use tokio::{
@@ -25,14 +29,19 @@ pub struct Microphone {
     process: Child,
     reader: JoinHandle<Result<()>>,
     pub samples: Samples,
+    /// Tells its node in PipeWire apart from any other.
+    pub tag: String,
 }
 
 impl Microphone {
     pub fn open(max: Duration) -> Result<Self> {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let tag = format!("{}-{count}", std::process::id());
         let mut process = Command::new("pw-record")
             .args(["--rate", "16000", "--channels", "1", "--format", "f32"])
             .args(["--latency", "20ms", "--raw"])
-            .args(["--properties", &properties(), "-"])
+            .args(["--properties", &properties(&tag), "-"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -64,6 +73,7 @@ impl Microphone {
             process,
             reader,
             samples,
+            tag,
         })
     }
 
@@ -87,7 +97,7 @@ impl Microphone {
 }
 
 /// What desktops show while the microphone is on.
-fn properties() -> String {
+fn properties(tag: &str) -> String {
     serde_json::json!({
         "application.name": NAME,
         "application.id": COMMAND,
@@ -95,6 +105,7 @@ fn properties() -> String {
         "node.name": COMMAND,
         "node.description": NAME,
         "media.name": "Dictation",
+        mute::TAG: tag,
     })
     .to_string()
 }

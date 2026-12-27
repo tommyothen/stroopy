@@ -12,37 +12,41 @@ const EV_INPUT: u32 = 4096u32
 const FRAME_MS: u64 = 16u64
 /// How much the window fades in or out per frame.
 const FADE: f32 = 0.14
-/// How long an error stays up, in seconds.
+/// How long a message stays up, in seconds.
 const ERROR_SECS: f32 = 4.0
 
 @derive(Eq, Show, Copy)
 pub enum Msg { Quit }
 
 @derive(Eq, Show, Copy)
-enum Phase { Hidden, Listening, Working, Failed }
+enum Phase { Hidden, Listening, Working, Failed, Muted }
 
 struct App {
     /// 1 for the small panel.
     size: f32
     phase: Phase = Phase.Hidden
     fade: f32 = 0.0
-    error: str = ""
+    message: str = ""
+    /// Still recording from a muted microphone, so the message stays.
+    muted: bool = false
+    /// What to go back to once it's unmuted.
+    before: Phase = Phase.Hidden
     words: Vec<str> = Vec.new<str>()
     image: ui.ImageId = ui.ImageId.none()
 }
 
 @derive(std.Json)
-struct Event { event: str, bands: Option<Vec<f32>> = Option.None, message: Option<str> = Option.None, text: Option<str> = Option.None }
+struct Event { event: str, bands: Option<Vec<f32>> = Option.None, message: Option<str> = Option.None, text: Option<str> = Option.None, on: Option<bool> = Option.None }
 
 fn draw(s: App, mut v: ui.View<Msg>) {
     let whole = v.style(ui.Style { opacity: s.fade })
     // Text grows less than the panel, so bigger sizes also fit more words.
     let font = ui.Font.aligned(14.0 * (0.5 + 0.5 * s.size), ui.FACE_MEDIUM, .Center)
     let white = v.style(ui.Style { color: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 1.0)), font })
-    if s.phase == Phase.Failed {
+    if s.phase == Phase.Failed || s.phase == Phase.Muted {
         v.col("window", ui.Box { h: .Fill, justify: .Center, align: .Center, style: whole, pad: ui.Insets.all(MARGIN) }) { v =>
             let panel = v.style(ui.Style { bg: .Some(ui.Color.srgb(11u8, 11u8, 15u8, 0.88)), radius: 26.0, pad: ui.Insets.all(20.0) })
-            v.col("panel", ui.Box { h: .Fill, justify: .Center, align: .Center, style: panel }) { v => v.text("error", s.error, white) }
+            v.col("panel", ui.Box { h: .Fill, justify: .Center, align: .Center, style: panel }) { v => v.text("message", s.message, white) }
         }
         return
     }
@@ -119,7 +123,8 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Stdio, ui.WindowHost, ui.WaylandHost
             if read_events(mut input, mut app, mut silk) { failed_at = t }
             let _ = wake.rearm()
         }
-        if app.phase == Phase.Failed && t - failed_at > ERROR_SECS { app.phase = Phase.Hidden }
+        let message = app.phase == Phase.Failed || app.phase == Phase.Muted
+        if message && !app.muted && t - failed_at > ERROR_SECS { app.phase = Phase.Hidden }
 
         let up = !(app.phase == Phase.Hidden)
         app.fade = if up { std.num.min<f32>(1.0, app.fade + FADE) } else { std.num.max<f32>(0.0, app.fade - FADE) }
@@ -136,7 +141,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Stdio, ui.WindowHost, ui.WaylandHost
     0u8
 }
 
-/// Applies every complete line in `input` and keeps the rest. True if one was an error.
+/// Applies every complete line in `input` and keeps the rest. True if one was a message.
 fn read_events(mut input: std.bytes.Bytes, mut app: App, mut silk: window.silk.Silk) -> bool {
     let failed = false
     let from: u64 = 0u64
@@ -164,15 +169,28 @@ fn apply(e: Event, mut app: App, mut silk: window.silk.Silk) -> bool {
         app.words = (e.text ?? "").split(" ")
     } else if e.event == "recording" {
         app.words = Vec.new<str>()
-        app.phase = Phase.Listening
+        if !app.muted { app.phase = Phase.Listening }
+    } else if e.event == "muted" {
+        if e.on ?? false {
+            app.before = if app.phase == Phase.Listening { Phase.Listening } else { Phase.Hidden }
+            app.phase = Phase.Muted
+            app.muted = true
+            app.message = "Your microphone is muted"
+            return true
+        }
+        app.muted = false
+        if app.phase == Phase.Muted { app.phase = app.before }
     } else if e.event == "processing" {
+        app.muted = false
         app.phase = Phase.Working
     } else if e.event == "error" {
         app.phase = Phase.Failed
-        app.error = (e.message ?? "Something went wrong").clone()
+        app.muted = false
+        app.message = (e.message ?? "Something went wrong").clone()
         return true
-    } else if e.event == "idle" && !(app.phase == Phase.Failed) {
-        app.phase = Phase.Hidden
+    } else if e.event == "idle" {
+        app.muted = false
+        if app.phase == Phase.Listening || app.phase == Phase.Working { app.phase = Phase.Hidden }
     }
     false
 }

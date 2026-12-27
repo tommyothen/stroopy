@@ -11,7 +11,8 @@ use crate::{
     kept::{self, Kept},
     levels::Analyzer,
     live::Live,
-    rewind::{Keys, Tape},
+    mute::Mute,
+    rewind::{Keys, Tape, Update},
     screen::Screen,
     sounds::Sounds,
     terminal,
@@ -39,10 +40,27 @@ const LEVEL_INTERVAL: Duration = Duration::from_millis(33);
 /// A recording in progress.
 struct Take {
     microphone: Microphone,
+    mute: Mute,
+    muted: bool,
     analyzer: Analyzer,
     live: Live,
     tape: Tape,
     started_in: JoinHandle<(Option<Window>, Option<Box<Screen>>)>,
+}
+
+enum News {
+    Words(Update),
+    Muted(bool),
+}
+
+impl Take {
+    async fn news(&mut self) -> Option<News> {
+        tokio::select! {
+            Some(words) = self.live.updates.recv() => Some(News::Words(words)),
+            Some(muted) = self.mute.changes.recv() => Some(News::Muted(muted)),
+            else => None,
+        }
+    }
 }
 
 /// The loaded models. Changing one in the settings swaps the whole set.
@@ -113,6 +131,8 @@ pub async fn run(mut cfg: Config) -> Result<()> {
     // Ticks missed while idle would otherwise all fire when recording starts.
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut take: Option<Take> = None;
+    // The message stays up a moment after you let go.
+    let mut warned = false;
     match kept::cut_off() {
         Ok(0) => {}
         Ok(n) => ipc.error(&anyhow!(
@@ -141,16 +161,34 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 }
                 None => break,
             },
-            Some(update) = async { take.as_mut()?.live.updates.recv().await } => {
-                if let Some(take) = &mut take {
-                    take.tape.show(update);
-                    show(&take.tape);
+            Some(news) = async { take.as_mut()?.news().await } => {
+                let Some(take) = &mut take else { continue };
+                match news {
+                    News::Words(update) => {
+                        take.tape.show(update);
+                        show(&take.tape);
+                    }
+                    News::Muted(muted) => {
+                        take.muted = muted;
+                        warned = muted;
+                        if muted {
+                            tracing::info!("the microphone is muted");
+                            terminal::problem("Your microphone is muted");
+                        }
+                        if let Some(textbox) = &textbox {
+                            textbox.hide(muted);
+                        }
+                        ipc.send(Event::Muted { on: muted });
+                    }
                 }
                 continue;
             }
             _ = tick.tick(), if take.is_some() => {
                 let Some(take) = &mut take else { continue };
                 if !take.microphone.ended() {
+                    if take.muted {
+                        continue;
+                    }
                     let bands = take.analyzer.step(&take.microphone.samples.lock().unwrap());
                     if let Some(textbox) = &textbox {
                         textbox.levels(bands.clone());
@@ -176,8 +214,12 @@ pub async fn run(mut cfg: Config) -> Result<()> {
 
         match (command, take.take()) {
             (Command::Start | Command::Toggle, None) => {
+                if std::mem::take(&mut warned) {
+                    ipc.send(Event::Muted { on: false });
+                }
                 match Microphone::open(Duration::from_secs(cfg.max_recording_secs)) {
                     Ok(microphone) => {
+                        let mute = Mute::watch(microphone.tag.clone());
                         let screen = cfg.screen.clone();
                         let started_in = tokio::spawn(async move {
                             let window = focus::focused().await;
@@ -197,6 +239,8 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                             ),
                             tape: Tape::default(),
                             microphone,
+                            mute,
+                            muted: false,
                             analyzer: Analyzer::new(),
                             started_in,
                         });
@@ -275,7 +319,10 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                     }
                 }
             }
-            (Command::Cancel, Some(_)) => {
+            (Command::Cancel, Some(cancelled)) => {
+                if cancelled.muted {
+                    ipc.send(Event::Muted { on: false });
+                }
                 if let Some(textbox) = &textbox {
                     textbox.close();
                 }
