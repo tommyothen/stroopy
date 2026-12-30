@@ -7,11 +7,13 @@ your cursor as you speak, then tidy text replaces them when you let go.
 Everything runs on your own machine, and you can swap in your own speech or
 clean-up models.
 
-Early days. Built and tested on Hyprland on x86_64 Linux; other Wayland
-compositors have not been tried. The first version, built around Gemma, is on
-`main`.
-
-<!-- SCREENSHOT: Live dictation in a Linux app on Hyprland showing underlined words at the cursor with the trailing silk ribbon, ideally alongside the translucent recorder window. -->
+> [!WARNING]
+> **Stroopy is in beta.** It's used every day, but only on Hyprland on x86_64
+> Linux so far. Other desktops haven't been tried. There's no download yet, so
+> you install it with Nix or build it yourself. Expect rough edges, and settings
+> that may change between versions.
+>
+> If something breaks, please [open an issue](https://github.com/tommyothen/stroopy/issues).
 
 - **Types at your cursor.** If an app doesn't offer its text box, a small window
   opens and pastes for you. It never shows words in password or PIN boxes.
@@ -37,7 +39,7 @@ The flake builds everything, including the recorder and settings windows and a
 Vulkan `llama.cpp`, for x86_64 Linux:
 
 ```nix
-inputs.stroopy.url = "git+https://github.com/tommyothen/stroopy?ref=v2-core";
+inputs.stroopy.url = "github:tommyothen/stroopy";
 
 # In a Home Manager configuration:
 imports = [ inputs.stroopy.homeManagerModules.default ];
