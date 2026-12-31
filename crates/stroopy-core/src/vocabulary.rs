@@ -86,7 +86,7 @@ pub struct Vocabulary {
 }
 
 impl Vocabulary {
-    /// Where two computers disagree, this one wins.
+    /// What you added by hand here beats anything from your other computers.
     pub fn new(cfg: &VocabularyConfig, learned: Learned, shared: &Shared) -> Self {
         let shared = || cfg.sync_with.iter().filter_map(|name| shared.0.get(name));
         let added: HashSet<String> = cfg.words.iter().map(|word| key(word)).collect();
@@ -104,6 +104,7 @@ impl Vocabulary {
             // The last of two swaps for the same thing is the one that stays.
             replace: shared()
                 .flat_map(|theirs| &theirs.vocabulary.replace)
+                .filter(|(heard, _)| !added.contains(&key(heard)))
                 .chain(&cfg.replace)
                 .map(|(k, v)| (key(k), v.clone()))
                 .collect(),
@@ -501,7 +502,7 @@ mod tests {
             "laptop",
             &theirs,
             "[vocabulary]\nwords = [\"OpenWRT\"]\nignore = [\"MAC\", \"Hestia\"]\n\
-             [vocabulary.replace]\n\"cashy tommy\" = \"CachyTommy\"\nmirma = \"Mirma\"\n",
+             [vocabulary.replace]\n\"cashy tommy\" = \"CachyTommy\"\nmirma = \"Mirma\"\nHestia = \"Hester\"\n",
         );
         let mut cfg = VocabularyConfig {
             words: vec!["Hestia".into()],

@@ -10,8 +10,11 @@ use std::{
 };
 
 /// Its learned words and its config, read as one TOML file. That works because
-/// the learned words come first and share no names with the config.
-const READ: &str = "cat .local/share/stroopy/vocabulary.toml .config/stroopy/config.toml";
+/// the learned words come first and share no names with the config. Either file
+/// may be missing, but without the last line the connection dropped halfway.
+const READ: &str = "cat .local/share/stroopy/vocabulary.toml; \
+                    cat .config/stroopy/config.toml; echo; echo '# end'";
+const END: &str = "\n# end\n";
 
 /// What each of your other computers knew last time it answered. It's kept apart
 /// from your own words, so removing a word where you added it removes it here.
@@ -70,21 +73,26 @@ impl Shared {
 }
 
 fn fetch(computer: &str) -> Result<Theirs> {
-    let answer = Command::new("ssh")
-        .args(["-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"])
-        .args(["-o", "ServerAliveInterval=10", "--", computer, READ])
+    // ssh notices a dead connection by itself, but not a command that hangs.
+    let answer = Command::new("timeout")
+        .args(["60", "ssh", "-n", "-o", "BatchMode=yes"])
+        .args([
+            "-o",
+            "ConnectTimeout=10",
+            "-o",
+            "ServerAliveInterval=10",
+            "--",
+            computer,
+            READ,
+        ])
         .output()
         .context("could not run ssh")?;
-    // cat also fails when only one of the files is there, which is fine.
-    ensure!(
-        !answer.stdout.is_empty(),
-        "{}",
-        String::from_utf8_lossy(&answer.stderr).trim()
-    );
     parse(&String::from_utf8(answer.stdout)?)
+        .with_context(|| String::from_utf8_lossy(&answer.stderr).trim().to_owned())
 }
 
 fn parse(raw: &str) -> Result<Theirs> {
+    ensure!(raw.ends_with(END), "its answer was cut short");
     toml::from_str(raw).context("could not read its words")
 }
 
@@ -95,11 +103,17 @@ pub(crate) mod tests {
 
     /// Goes through the real file formats, as they arrive from the other end.
     pub(crate) fn shared(computer: &str, learned: &Learned, config: &str) -> Shared {
-        let raw = toml::to_string_pretty(learned).unwrap() + config;
+        let raw = toml::to_string_pretty(learned).unwrap() + config + END;
         Shared(BTreeMap::from([(
             computer.to_owned(),
             parse(&raw).unwrap(),
         )]))
+    }
+
+    #[test]
+    fn half_an_answer_is_no_answer() {
+        assert!(parse("words = [\"Hestia\"]\nleave_alone = []\n").is_err());
+        assert_eq!(parse(END).unwrap(), Theirs::default());
     }
 
     #[test]
