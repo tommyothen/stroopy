@@ -50,7 +50,8 @@ Write each one the way you would after `ssh`. It has to let you in without
 asking for a password. Do the same on the other computer to share both ways.
 
 You get the words it learned and everything under its `[vocabulary]`: `words`,
-`ignore` and `replace`. Where the two disagree, the computer you are using wins.
+`ignore` and `replace`. Anything you added by
+hand on the computer you are using wins.
 Nothing changes in your own `config.toml`, and removing a word where you added
 it removes it everywhere. If a computer is off, Stroopy keeps the last words it
 sent, in `~/.local/share/stroopy/shared-vocabulary.toml`.
