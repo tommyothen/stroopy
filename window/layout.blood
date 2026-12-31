@@ -98,6 +98,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
             }
         }
         s.dust.draw(mut v)
+        popover(s, mut v, p)
     }
 }
 

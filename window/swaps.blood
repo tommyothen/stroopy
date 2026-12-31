@@ -1,6 +1,19 @@
-/// Teaching Stroopy what a word gets heard as: under it on the Words page, or by
-/// saying it there.
+/// Teaching Stroopy what a word gets heard as: under it on the Words page, by
+/// saying it there, or from a wrong word in a note.
 namespace window.settings
+
+/// How far a swap can reach, as `MAX_WORDS` in vocabulary.rs.
+const MOST_WORDS: u64 = 3
+const POPOVER_W: f32 = 430.0
+const POPOVER_H: f32 = 60.0
+
+/// Wrong words selected in a note, as it was at `rev`.
+@derive(Eq, Copy)
+struct Wrong { i: u64, from: u64, to: u64, rev: u64 }
+
+/// Kept apart from the Words page's, as this one still counts once you've left.
+@derive(Copy)
+struct Fixing { id: u64, wrong: Wrong }
 
 /// Where a swap came from.
 @derive(Copy)
@@ -28,6 +41,14 @@ fn App.rehearse(mut s: App) {
     s.practising = move word
 }
 
+fn App.look(mut s: App, wrong: Option<Wrong>) {
+    if wrong == s.wrong { return }
+    s.wrong = wrong
+    s.should.set("")
+    s.verdict = ""
+    s.spot = .None
+}
+
 fn App.shut(mut s: App) {
     s.open = ""
     s.also.set("")
@@ -46,7 +67,23 @@ fn App.swap(mut s: App, from: Swap, to: str, move heard: Vec<str>, sure: bool) {
     s.outbox.push(Change { change: "swap", id: s.asks, to: to.trim(), on: sure, heard: move heard })
 }
 
-fn App.swapped(mut s: App, id: u64, verdict: str) {
+/// Saves the swap for the wrong words, and has the note looked through for them.
+fn App.fix(mut s: App, sure: bool) {
+    let .Some(wrong) = s.wrong else { return }
+    s.verdict = ""
+    if s.should.value.trim().is_empty() { return }
+    s.asks += 1
+    s.fixing.push(Fixing { id: s.asks, wrong })
+    let text = s.notes[wrong.i].doc.to_str()
+    s.outbox.push(Change { change: "swap", id: s.asks, to: s.should.value.trim(), on: sure, heard: [text[wrong.from..wrong.to].clone()], text })
+}
+
+fn App.swapped(mut s: App, id: u64, verdict: str, fixes: Vec<Fix>) {
+    for k in 0..s.fixing.len() {
+        if s.fixing[k].id != id { continue }
+        let ask = s.fixing.remove(k) catch { std.NotFound { .. } => return }
+        return s.fixed(ask.wrong, verdict, fixes)
+    }
     let .Some(from) = s.asked else { return }
     if id != s.asks { return }
     s.asked = .None
@@ -55,6 +92,46 @@ fn App.swapped(mut s: App, id: u64, verdict: str) {
         .Also => s.also.set("")
         .Tries => s.tries.clear()
     }
+}
+
+/// By now you may have written in the note, or moved on. Then only its text changes.
+fn App.fixed(mut s: App, w: Wrong, verdict: str, fixes: Vec<Fix>) {
+    if s.notes[w.i].deleted || s.notes[w.i].doc.rev() != w.rev { return }
+    let still = s.wrong == .Some(w)
+    if verdict != "good" {
+        if still { s.verdict = verdict.clone() }
+        return
+    }
+    let old = s.notes[w.i].doc.to_str()
+    let sel = if still { ui.doc.Selection { anchor: w.to, caret: w.to } } else { s.notes[w.i].sel }
+    let text = ""
+    let at: u64 = 0
+    for f in fixes {
+        text = "$text${old[at..f.from]}${f.word}"
+        at = f.to
+    }
+    // As one edit, so one undo brings it all back.
+    s.notes[w.i].sel = ui.doc.Selection { anchor: 0, caret: old.len() }
+    let _ = s.notes[w.i].put("$text${old[at..old.len()]}")
+    s.notes[w.i].sel = ui.doc.Selection { anchor: moved(sel.anchor, fixes), caret: moved(sel.caret, fixes) }
+    if still {
+        s.changed(w.i)
+        s.focus = true
+        return
+    }
+    if s.wrong is .Some(other) && other.i == w.i { s.look(.None) }
+    s.save(w.i)
+}
+
+/// Where a place in the text is after the fixes. Inside one, it's the end of it.
+fn moved(at: u64, fixes: Vec<Fix>) -> u64 {
+    let (from, to): (u64, u64) = (0, 0)
+    for f in fixes {
+        if at <= f.from { break }
+        to += f.from - from + f.word.len()
+        from = f.to
+    }
+    if at > from { to + at - from } else { to }
 }
 
 /// Adds each new way it was heard to the list. Ordinary words start crossed off.
@@ -66,6 +143,52 @@ fn App.tried(mut s: App, said: Said) {
         for old in s.tries { if std.text.lower(old.text) == std.text.lower(t.text) { known = true } }
         if !known { s.tries.push(Try { text: t.text.clone(), verdict: t.verdict.clone(), keep: t.verdict == "good" }) }
     }
+}
+
+/// The words the selection touches, if there are few enough to be one mistake.
+fn Note.wrong(n: Note, i: u64) -> Option<Wrong> {
+    if n.start() == n.end() || !n.marked.is_empty() { return .None }
+    let text = n.doc.text()
+    let found: Option<Wrong> = .None
+    let count: u64 = 0
+    for w in window.dust.split(text) {
+        if w.end <= n.start() || w.start >= n.end() { continue }
+        count += 1
+        let from = if found is .Some(so) { so.from } else { w.start }
+        // A swap doesn't reach over a full stop or onto the next line.
+        if found is .Some(so) && text[so.to..w.start] != " " { return .None }
+        found = .Some(Wrong { i, from, to: w.end, rev: n.doc.rev() })
+    }
+    if count > MOST_WORDS { .None } else { found }
+}
+
+/// Where the popover goes, once the page is laid out: under the words, or over
+/// them if there's no room.
+fn place(mut s: App, mut scene: ui.Scene<Msg>) {
+    let spot: Option<(f32, f32)> = .None
+    if s.wrong is .Some(w) && s.page == Page.Notes && scene.rect_of(editor(w.i)) is .Some(at) && scene.rect_of(stream()) is .Some(box) {
+        let n = s.notes[w.i]
+        for row in 0..n.lines.len() {
+            let l = n.lines[row]
+            if w.to <= l.start || w.to > l.end { continue }
+            let y = at.y + row.to_f32() * n.leading()
+            if y + n.leading() * 0.5 < box.y || y + n.leading() * 0.5 > box.y + box.h { break }
+            let wide = std.num.min<f32>(POPOVER_W, scene.vp().w - 28.0)
+            let below = y + n.leading() + 8.0
+            let high = if s.verdict.is_empty() { POPOVER_H } else { POPOVER_H * 2.0 }
+            let x = clamp(at.x + l.x(std.num.max<u64>(w.from, l.start)), 14.0, scene.vp().w - wide - 14.0)
+            spot = .Some((x, if below + high > scene.vp().h - 8.0 { y - high - 8.0 } else { below }))
+            break
+        }
+    }
+    let same = match (s.spot, spot) {
+        (.Some(a), .Some(b)) => a.0 == b.0 && a.1 == b.1
+        (.None, .None) => true
+        _ => false
+    }
+    if same { return }
+    s.spot = spot
+    scene.invalidate()
 }
 
 /// Why it wasn't saved, if it wasn't.
@@ -203,4 +326,26 @@ fn App.kept(s: App) -> Vec<str> {
     let out: Vec<str> = []
     for t in s.tries { if t.keep { out.push(t.text.clone()) } }
     out
+}
+
+/// Goes on top of the page, and only takes the mouse where it is.
+fn popover(s: App, mut v: ui.View<Msg>, p: Palette) {
+    if s.page != Page.Notes { return }
+    let .Some(w) = s.wrong else { return }
+    let .Some(at) = s.spot else { return }
+    let wide = std.num.min<f32>(POPOVER_W, v.width() - 28.0)
+    v.col("popover-at", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: at.0, top: at.1, right: 0.0, bottom: 0.0 } }) { v =>
+        let style = v.style(ui.Style { bg: .Some(if s.dark { p.active } else { p.paper }), border: .Some(p.line), border_w: 1.0, radius: 10.0 })
+        v.col("popover", ui.Box { w: .Fixed(wide), style, pad: ui.Insets.xy(14.0, 10.0), gap: 6.0 }) { v =>
+            v.row("fix", ui.Box { align: .Center, gap: 14.0 }) { v =>
+                v.text("label", "Should be", label(mut v, 16.0, REG, p.quiet))
+                input(mut v, "should", "", s.should, .Fill, 16.0, p, { move change => Msg.Should(move change) }, .Fix(false))
+                let sure = s.verdict == "ordinary"
+                button(mut v, "always", if sure { "Fix anyway" } else { "Always fix" }, 15.0, 14.0, p.paper, p.accent, p, .Fix(sure))
+            }
+            let why = problem(s, s.notes[w.i].doc.text()[w.from..w.to], s.should.value.trim())
+            if !why.is_empty() { v.text_box("why", why, .Fill, .Fixed(46.0), label(mut v, 15.0, REG, p.accent)) }
+        }
+        v.on_input { move e => match e.kind { .Down { .. } | .Up { .. } => .Take, _ => .Pass } }
+    }
 }

@@ -116,6 +116,9 @@ goes there. Each note is a file in `~/.local/share/stroopy/notes` that only your
 user can read, saved as you write. A crash or a full disk cannot leave half a
 note behind, and the window says so if it cannot save.
 
+Select a wrong word and you can fix it for good, see
+[When a word gets heard wrong](words.md#when-a-word-gets-heard-wrong).
+
 When Stroopy corrects a word you dictate here, it settles out of silk dust. It
 is only for show. Typing or clicking clears it, it stays still if your desktop
 has animations off, and you can switch it off on the Recorder page.

@@ -40,6 +40,8 @@ enum Msg {
     Unswap(str)
     Cross(u64)
     Keep
+    Should(ui.FieldChange)
+    Fix(bool)
     Shut
 }
 
@@ -107,6 +109,10 @@ struct App {
     asks: u64 = 0
     /// Why the last swap wasn't saved.
     verdict: str = ""
+    wrong: Option<Wrong> = .None
+    fixing: Vec<Fixing> = []
+    should: ui.TextField = ui.TextField {}
+    spot: Option<(f32, f32)> = .None
 }
 
 fn App.fresh(mut s: App) {
@@ -119,14 +125,23 @@ fn App.fresh(mut s: App) {
 }
 
 fn App.changed(mut s: App, i: u64) {
+    s.look(.None)
     if s.notes[i].id == 0 {
         if s.notes[i].doc.len() == 0 { return }
         s.highest += 1
         s.notes[i].id = s.highest
     }
     if !s.find.value.is_empty() { s.editing_result = .Some(i) }
-    s.outbox.push(Change { change: "note", id: s.notes[i].id, to: s.notes[i].doc.to_str() })
+    s.save(i)
     s.reveal = true
+}
+
+fn App.save(mut s: App, i: u64) {
+    s.outbox.push(Change { change: "note", id: s.notes[i].id, to: s.notes[i].doc.to_str() })
+}
+
+fn App.pasted(mut s: App, move text: str) {
+    if s.notes[s.active].put(move text) { s.changed(s.active) }
 }
 
 /// Clearing your own title brings the automatic one back, once you're done there.
@@ -144,6 +159,8 @@ fn App.titled(mut s: App) {
 
 fn App.input(mut s: App, i: u64, move e: ui.InputEvent) {
     let changed = false
+    let (from, to) = (s.notes[i].start(), s.notes[i].end())
+    let let_go = e.kind is .Up { .. }
     match move e.kind {
         .Down { .. } => {
             s.writing = true
@@ -197,6 +214,10 @@ fn App.input(mut s: App, i: u64, move e: ui.InputEvent) {
         _ => ()
     }
     if changed { s.changed(i) }
+    if changed || let_go || from != s.notes[i].start() || to != s.notes[i].end() {
+        let wrong = if s.dragging { Option<Wrong>.None } else { s.notes[i].wrong(i) }
+        s.look(wrong)
+    }
 }
 
 /// Whether it's you doing something, which any dust makes way for.
@@ -215,6 +236,7 @@ fn Msg.disturbs(m: Msg) -> bool {
 
 fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     if msg.disturbs() { s.dust.stop() }
+    if !(msg is .Edit { .. } || msg is .Focus(_) || msg is .Should(_) || msg is .Fix(_)) { s.look(.None) }
     match move msg {
         .Open { page } => {
             s.shut()
@@ -306,7 +328,11 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Unswap(heard) => s.outbox.push(Change { change: "unswap", to: move heard })
         .Cross(i) => { s.tries[i].keep = !s.tries[i].keep }
         .Keep => s.swap(.Tries, s.open.clone(), s.kept(), true)
-        .Shut => s.shut()
+        .Should(change) => { if s.should.apply_change(change) is .Changed { s.verdict = "" } }
+        .Fix(sure) => s.fix(sure)
+        .Shut => {
+            if s.page == Page.Notes { s.focus = true } else { s.shut() }
+        }
     }
     cmds
 }
@@ -351,8 +377,7 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost, window.dust.Let
         if app.paste {
             app.paste = false
             if sh.clipboard_read() is .Some(str) {
-                let i = app.active
-                if app.notes[i].put(move str) { app.changed(i) }
+                app.pasted(move str)
                 scene.invalidate()
             }
         }
@@ -402,6 +427,7 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost, window.dust.Let
         let kind = scene.step_host_with_deferred(app, mut sh, draw)
         if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() {
             caret(mut app, mut scene)
+            place(mut app, mut scene)
             sh.encode(scene, kind)
             // The poll timeout above already drives the finite recorder preview.
             let _ = sh.present(mut scene, kind, false)

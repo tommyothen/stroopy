@@ -75,10 +75,20 @@ enum News {
     Swapped {
         id: u64,
         verdict: Verdict,
+        /// For the note it sent, in order.
+        fixes: Vec<Fix>,
     },
     Levels {
         bands: Vec<f32>,
     },
+}
+
+/// One place in a note, in bytes, and what goes there.
+#[derive(Serialize)]
+struct Fix {
+    from: usize,
+    to: usize,
+    word: String,
 }
 
 #[derive(Serialize)]
@@ -232,6 +242,8 @@ struct Swap {
     heard: Vec<String>,
     /// Even if they're ordinary words.
     on: bool,
+    /// The note to fix as well, if it came from one.
+    text: String,
 }
 
 pub async fn run() -> Result<()> {
@@ -351,11 +363,11 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
                         }
                         Change::Swap(asked) => {
                             let id = asked.id;
-                            let verdict = swap(&mut mine, asked).unwrap_or_else(|error| {
+                            let (verdict, fixes) = swap(&mut mine, asked).unwrap_or_else(|error| {
                                 complain(&error);
-                                Verdict::Failed
+                                (Verdict::Failed, Vec::new())
                             });
-                            tell(&mut to_window, News::Swapped { id, verdict }).await;
+                            tell(&mut to_window, News::Swapped { id, verdict, fixes }).await;
                             ask(&mut daemon, &Command::Reload).await;
                             settings(&mine, speed, &setup)
                         }
@@ -633,20 +645,53 @@ fn judge(heard: &str, meant: &str) -> Verdict {
     }
 }
 
-/// Saves all of them or none.
-fn swap(mine: &mut Vec<String>, mut swap: Swap) -> Result<Verdict> {
+/// Saves all of them or none, and finds what to fix in the note they came from.
+fn swap(mine: &mut Vec<String>, mut swap: Swap) -> Result<(Verdict, Vec<Fix>)> {
+    // Spelt the way it already is, so there's only ever one of it.
+    let known = words(&config::load()?.vocabulary, &Learned::load()?, mine);
+    let known = known.iter().find(|word| key(&word.text) == key(&swap.to));
+    let meant = known.map_or(swap.to.trim(), |word| &word.text).to_owned();
+    ensure!(!key(&meant).is_empty(), "there's no word to swap it for");
+    let mut fixes = Vec::new();
     for heard in &mut swap.heard {
+        fixes.extend(find(&swap.text, heard, &meant));
+        // Nowhere it could go, not even where you picked it.
+        if fixes.is_empty() && !swap.text.is_empty() {
+            return Ok((Verdict::Never, fixes));
+        }
         *heard = trim(heard).to_owned();
-        match judge(heard, &swap.to) {
+        match judge(heard, &meant) {
             Verdict::Good => {}
             Verdict::Ordinary if swap.on => {}
-            verdict => return Ok(verdict),
+            // Only its capitals are wrong, and knowing the word is enough for that.
+            Verdict::Right if !swap.text.is_empty() && *heard != meant => {}
+            verdict => return Ok((verdict, Vec::new())),
         }
     }
-    Ok(match edit_file(&Change::Swap(swap), mine)? {
-        true => Verdict::Good,
-        false => Verdict::Clash,
-    })
+    swap.to = meant;
+    match edit_file(&Change::Swap(swap), mine)? {
+        true => Ok((Verdict::Good, fixes)),
+        false => Ok((Verdict::Clash, Vec::new())),
+    }
+}
+
+/// Leaves out a word cut short before an accent of its own, as that would end up
+/// on the new one. If it's what you picked, there's nothing to fix.
+fn find(note: &str, heard: &str, meant: &str) -> Vec<Fix> {
+    let accent = |c: char| matches!(c, '\u{300}'..='\u{36f}' | '\u{1ab0}'..='\u{1aff}' | '\u{1dc0}'..='\u{1dff}' | '\u{20d0}'..='\u{20ff}' | '\u{fe20}'..='\u{fe2f}');
+    if heard.contains(accent) {
+        return Vec::new();
+    }
+    let found = Vocabulary::swap(heard, meant);
+    let found = found.fixes(note).into_iter();
+    found
+        .filter(|(at, _)| !note[at.end..].starts_with(accent))
+        .map(|(at, word)| Fix {
+            from: at.start,
+            to: at.end,
+            word: word.to_owned(),
+        })
+        .collect()
 }
 
 /// Yours first, then learned ones with the most used at the top, then anything
@@ -826,7 +871,7 @@ fn edit(raw: &str, change: &Change) -> Result<String> {
         Change::Swap(Swap { to, heard, .. }) => {
             let learned = Learned::load()?.words;
             edit_word(&mut file, to, true, &learned)?;
-            for heard in heard {
+            for heard in heard.iter().filter(|heard| key(heard) != key(to)) {
                 edit_swap(&mut file, heard, Some(to))?;
             }
         }
@@ -1057,6 +1102,18 @@ mod tests {
         ] {
             assert_eq!(judge(heard, "Cachybara"), verdict, "{heard}");
         }
+    }
+
+    #[test]
+    fn a_fix_never_leaves_an_accent_behind() {
+        let found = find("Jose\u{301} met Jose.", "Jose", "Joseph");
+        let at: Vec<_> = found.iter().map(|fix| (fix.from, fix.to)).collect();
+        assert_eq!(at, [(11, 15)]);
+    }
+
+    #[test]
+    fn picking_a_word_with_a_loose_accent_fixes_nothing() {
+        assert!(find("Jose\u{301} met Jose", "Jose\u{301}", "Joseph").is_empty());
     }
 
     #[test]

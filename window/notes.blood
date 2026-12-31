@@ -150,10 +150,13 @@ fn writing(s: App, n: Note, i: u64, mut v: ui.View<Msg>, p: Palette) {
                 let l = n.lines[j]
                 if l.end > text.len() || !text.is_char_boundary(l.start) || !text.is_char_boundary(l.end) { continue }
                 v.row_ix(j, ui.Box { h: .Fixed(h) }) { v =>
-                    if focused {
+                    // It stays lit while you're in the popover, fitted to whole words.
+                    let lit: Option<(u64, u64)> = if focused { .Some((n.start(), n.end())) }
+                        else if s.wrong is .Some(w) && w.i == i { .Some((w.from, w.to)) } else { .None }
+                    if lit is .Some(part) {
                         let marked = !n.marked.is_empty()
-                        let x = l.x(n.start())
-                        let right = l.x(if marked { n.start() + n.marked.len() } else { n.end() })
+                        let x = l.x(part.0)
+                        let right = l.x(if marked { part.0 + n.marked.len() } else { part.1 })
                         if right > x {
                             let _ = v.paint_rect(ui.PaintRect {
                                 at: ui.Rect.new(x, if marked { h * 0.91 } else { 0.0 }, right - x, if marked { 1.5 } else { h })

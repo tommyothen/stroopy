@@ -1,7 +1,7 @@
 namespace window.settings
 
 @derive(std.Json)
-struct Change { change: str, id: u64 = 0, to: str = "", on: bool = false, heard: Vec<str> = [] }
+struct Change { change: str, id: u64 = 0, to: str = "", on: bool = false, heard: Vec<str> = [], text: str = "" }
 @derive(std.Json)
 struct Word { text: str, mine: bool, on: bool, heard: Vec<str> }
 /// A verdict is `good`, `right`, `ordinary`, `never` or `failed`.
@@ -10,7 +10,9 @@ struct Try { text: str, verdict: str, keep: bool = false }
 @derive(std.Json)
 struct Said { word: str, tries: Vec<Try> }
 @derive(std.Json)
-struct Swapped { id: u64, verdict: str }
+struct Fix { from: u64, to: u64, word: str }
+@derive(std.Json)
+struct Swapped { id: u64, verdict: str, fixes: Vec<Fix> }
 @derive(std.Json)
 struct Model { name: str, file: str, on: bool }
 @derive(std.Json)
@@ -118,7 +120,7 @@ fn receive(mut s: App, line: [u8]) -> bool fails { std.json.Bad } {
         "heard" => s.tried(std.json.decode_bytes<Said>(line)?)
         "swapped" => {
             let news = std.json.decode_bytes<Swapped>(line)?
-            s.swapped(news.id, news.verdict)
+            s.swapped(news.id, news.verdict, news.fixes)
         }
         "levels" => {
             if s.state != "recording" { return false }

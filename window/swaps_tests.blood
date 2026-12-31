@@ -2,9 +2,27 @@ namespace window.settings
 
 const SETTINGS: str = "{\"kind\":\"settings\",\"name\":\"Stroopy\",\"place\":\"cursor\",\"size\":\"small\",\"position\":\"top\",\"dust\":true,\"learn\":true,\"words\":[{\"text\":\"Murmur\",\"mine\":true,\"on\":true,\"heard\":[\"Mirma\"]}],\"can_look\":true,\"look\":false,\"speech\":[],\"cleanup\":{\"name\":\"\",\"file\":\"\",\"on\":true},\"can_spot\":true,\"spot\":true,\"write\":\"clip\",\"speech_ms\":0,\"cleanup_ms\":0}"
 
-fn app() -> App {
-    App { demo: window.demo.Demo.new(1.0) }
+fn app(text: str, anchor: u64, caret: u64) -> App {
+    let app = App { demo: window.demo.Demo.new(1.0) }
+    app.notes.push(Note { id: 1, doc: ui.doc.Document.new(text.clone(), ui.doc.HistoryLimit {}), sel: ui.doc.Selection { anchor, caret } })
+    app
 }
+
+fn wrong(text: str, anchor: u64, caret: u64) -> str {
+    let app = app(text, anchor, caret)
+    if app.notes[0].wrong(0) is .Some(w) { text[w.from..w.to].clone() } else { "" }
+}
+
+/// Picks the words in the first note and presses Always fix.
+fn App.ask(mut s: App) -> u64 {
+    s.look(s.notes[0].wrong(0))
+    s.should.set("Cachybara")
+    s.fix(false)
+    s.outbox.clear()
+    s.asks
+}
+
+fn fix(from: u64, to: u64) -> Fix { Fix { from, to, word: "Cachybara" } }
 
 fn tell(mut s: App, line: str) {
     let input = std.bytes.Bytes.new()
@@ -12,8 +30,65 @@ fn tell(mut s: App, line: str) {
     let _ = read_lines(mut input, 0, mut s)
 }
 
+test "a selection grows to whole words, but only a few in a row" {
+    let text = "Add Kashi Barrow. With a capital"
+    assert wrong(text, 5, 14) == "Kashi Barrow"
+    assert wrong(text, 14, 5) == "Kashi Barrow"
+    assert wrong(text, 4, 17) == "Kashi Barrow"
+    assert wrong(text, 4, 4) == "" && wrong(text, 3, 4) == ""
+    assert wrong(text, 12, 20) == ""
+    assert wrong("one two three four", 0, 18) == ""
+}
+
+test "a fixed note keeps the cursor after the word, and undoes in one go" {
+    let app = app("Add Kashi Barrow, kashi barrow", 4, 16)
+    app.swapped(app.ask(), "ordinary", [])
+    assert app.verdict == "ordinary" && app.outbox.is_empty()
+    app.swapped(app.ask(), "good", [fix(4, 16), fix(18, 30)])
+    assert app.notes[0].doc.text() == "Add Cachybara, Cachybara" && app.notes[0].caret() == 13
+    assert app.outbox[0].change == "note" && app.wrong is .None && app.verdict.is_empty() && app.focus
+    let _ = app.notes[0].key(.Char { ch: 122 }, ui.Mods { ctrl: true })
+    assert app.notes[0].doc.text() == "Add Kashi Barrow, kashi barrow"
+}
+
+test "a late fix never lands on anything else" {
+    let app = app("Kashi Barrow", 0, 12)
+    let id = app.ask()
+    // Pasting lets go of the words, even if you then pick the same place again.
+    app.pasted("Cashy Barrow")
+    assert app.wrong is .None
+    app.notes[0].sel = ui.doc.Selection { anchor: 0, caret: 12 }
+    app.look(app.notes[0].wrong(0))
+    app.swapped(id, "good", [fix(0, 12)])
+    assert app.notes[0].doc.text() == "Cashy Barrow"
+}
+
+test "a fix still lands if you change page straight away" {
+    let app = app("Add Kashi Barrow", 4, 16)
+    let id = app.ask()
+    let _ = on(mut app, .Open { page: Page.Words }, ui.Cmds.new<Msg>())
+    app.swapped(id, "good", [fix(4, 16)])
+    assert app.notes[0].doc.text() == "Add Cachybara" && app.outbox[0].to == "Add Cachybara"
+    assert app.page == Page.Words && !app.focus && !app.reveal
+}
+
+test "a late fix leaves your cursor and the next one you've started alone" {
+    let app = app("Kashi Barrow and tea, kashi barrow", 0, 12)
+    let id = app.ask()
+    // On "tea", between the two places.
+    app.notes[0].sel = ui.doc.Selection { anchor: 17, caret: 20 }
+    app.notes.push(Note { id: 2, doc: ui.doc.Document.new("Mirma", ui.doc.HistoryLimit {}), sel: ui.doc.Selection { caret: 5 } })
+    app.look(app.notes[1].wrong(1))
+    app.should.set("Mur")
+    app.swapped(id, "good", [fix(0, 12), fix(22, 34)])
+    let n = app.notes[0]
+    assert n.doc.text() == "Cachybara and tea, Cachybara"
+    assert n.doc.text()[n.start()..n.end()] == "tea"
+    assert app.wrong == app.notes[1].wrong(1) && app.should.value == "Mur" && !app.focus
+}
+
 test "you're only asked to speak once it won't be typed" {
-    let app = app()
+    let app = app("", 0, 0)
     tell(mut app, SETTINGS)
     app.page = Page.Words
     app.here = true
@@ -54,7 +129,7 @@ test "you're only asked to speak once it won't be typed" {
 }
 
 test "ordinary words start crossed off, and late news about another word is ignored" {
-    let app = app()
+    let app = app("", 0, 0)
     app.open = "Cachybara"
     let tries: Vec<Try> = [Try { text: "Kashi Barrow", verdict: "good" }, Try { text: "Cash", verdict: "ordinary" }, Try { text: "Cachybara", verdict: "right" }]
     app.tried(Said { word: "Murmur", tries: tries.clone() })
