@@ -20,6 +20,8 @@ use tokio::{
 #[derive(Clone, Copy, Default)]
 struct State {
     recording: Option<Instant>,
+    /// What's being recorded won't be typed.
+    practice: bool,
     processing: bool,
 }
 
@@ -28,9 +30,11 @@ impl State {
         match self {
             State {
                 recording: Some(since),
+                practice,
                 ..
             } => Event::Recording {
                 ms: since.elapsed().as_millis() as u64,
+                practice,
             },
             State {
                 processing: true, ..
@@ -108,8 +112,15 @@ impl IpcServer {
         self.events.subscribe()
     }
 
-    pub fn set_recording(&self, on: bool) {
-        self.update(|state| state.recording = on.then(Instant::now));
+    pub fn recording(&self, practice: bool) {
+        self.update(|state| {
+            state.recording = Some(Instant::now());
+            state.practice = practice;
+        });
+    }
+
+    pub fn stopped(&self) {
+        self.update(|state| state.recording = None);
     }
 
     pub fn set_processing(&self, on: bool) {
@@ -267,6 +278,19 @@ mod tests {
             let line = client.next_line().await.unwrap().unwrap();
             assert_eq!(serde_json::from_str::<Event>(&line).unwrap(), Event::Idle);
         }
+    }
+
+    #[tokio::test]
+    async fn practice_ends_when_its_client_leaves() {
+        let (tx, mut commands) = mpsc::channel(1);
+        let (_events, rx) = broadcast::channel(1);
+        let (mut window, far) = UnixStream::pair().unwrap();
+        tokio::spawn(client(far, Vec::new(), rx, tx));
+        window.write_all(b"{\"cmd\":\"practice\"}\n").await.unwrap();
+        let request = commands.recv().await.unwrap();
+        assert_eq!(request.command, Command::Practice);
+        drop(window);
+        request.reply.closed().await;
     }
 
     #[tokio::test]

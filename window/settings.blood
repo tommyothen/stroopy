@@ -33,6 +33,14 @@ enum Msg {
     CopyScript
     Next
     Done
+    /// Opens a word, or closes it again.
+    Word(str)
+    Also(ui.FieldChange)
+    AddAlso(bool)
+    Unswap(str)
+    Cross(u64)
+    Keep
+    Shut
 }
 
 /// Dictated text that has just gone into a note.
@@ -80,6 +88,25 @@ struct App {
     step: Step = Step.Over
     pick: u64 = 0
     outbox: Vec<Change> = []
+    /// You're in this window, rather than another one.
+    here: bool = false
+    /// The word that's open on the Words page.
+    open: str = ""
+    also: ui.TextField = ui.TextField {}
+    /// What it was heard as when you said it.
+    tries: Vec<Try> = []
+    missed: bool = false
+    /// The word you're practising, once the daemon is `ready` for this session.
+    practising: str = ""
+    session: u64 = 0
+    ready: bool = false
+    /// What's being recorded is practice, so it won't be typed.
+    private: bool = false
+    /// The swap waiting for an answer, by its number.
+    asked: Option<Swap> = .None
+    asks: u64 = 0
+    /// Why the last swap wasn't saved.
+    verdict: str = ""
 }
 
 fn App.fresh(mut s: App) {
@@ -190,6 +217,7 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     if msg.disturbs() { s.dust.stop() }
     match move msg {
         .Open { page } => {
+            s.shut()
             s.page = page
             s.replay = page == Page.Recorder
             s.focus = page == Page.Notes
@@ -266,6 +294,19 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.step = Step.Over
             s.focus = true
         }
+        .Word(text) => {
+            let same = s.open == text
+            s.shut()
+            if !same { s.open = move text }
+        }
+        .Also(change) => { if s.also.apply_change(change) is .Changed { s.verdict = "" } }
+        .AddAlso(sure) => {
+            if !s.also.value.trim().is_empty() { s.swap(.Also, s.open.clone(), [s.also.value.trim()], sure) }
+        }
+        .Unswap(heard) => s.outbox.push(Change { change: "unswap", to: move heard })
+        .Cross(i) => { s.tries[i].keep = !s.tries[i].keep }
+        .Keep => s.swap(.Tries, s.open.clone(), s.kept(), true)
+        .Shut => s.shut()
     }
     cmds
 }
@@ -315,6 +356,11 @@ fn run() -> u8 needs { std.sys.Stdio, std.sys.Fs, ui.WindowHost, window.dust.Let
                 scene.invalidate()
             }
         }
+        for i in 0u64..32u64 {
+            if ev[i].kind == ui.engine.EV_FOCUS { app.here = true }
+            if ev[i].kind == ui.engine.EV_BLUR { app.here = false }
+        }
+        app.rehearse()
         // Close and commit may arrive in the same poll.
         for change in app.outbox {
             std.sys.Stdio.write_out("${std.json.encode<Change>(change)}\n") catch { std.sys.IoError { .. } => return 1u8 }

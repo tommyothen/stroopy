@@ -31,6 +31,8 @@ pub enum Outcome {
     Nothing,
     /// An `error` just before it says why.
     Failed,
+    /// It went to whoever asked for `Practice`, and nowhere else.
+    Practised,
 }
 
 /// Sent by clients: the key bindings, the CLI and the recorder window.
@@ -58,6 +60,9 @@ pub enum Command {
     },
     /// Finish the newest recording whose text never landed.
     Recover,
+    /// Send what you say here instead of typing it, until this client leaves.
+    /// Only one client can at a time.
+    Practice,
     /// Choose which events this client gets, instead of `state` and `speed`.
     Subscribe {
         to: Vec<Topic>,
@@ -80,6 +85,9 @@ pub enum Event {
     Recording {
         /// For how long so far.
         ms: u64,
+        /// It's for whoever asked for `Practice`, so nothing will be typed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        practice: bool,
     },
     /// Whether the microphone turned out to be muted. It keeps listening, in case
     /// you unmute it.
@@ -109,6 +117,16 @@ pub enum Event {
         speech_ms: u64,
         cleanup_ms: u64,
     },
+    /// The first answer to `Practice`. False if you're recording or another
+    /// client is practising, so ask again.
+    Practising {
+        on: bool,
+    },
+    /// Then one of these for each recording. It's what the speech
+    /// model heard, before your words are fixed. Empty if there was no speech.
+    Heard {
+        text: String,
+    },
     /// The answer to `Recover`. The text is on the clipboard too.
     Recovered {
         text: String,
@@ -132,7 +150,12 @@ impl Event {
     /// None if it has what you said in it, so only whoever asked may have it.
     pub fn topic(&self) -> Option<Topic> {
         match self {
-            Self::Words { .. } | Self::Done { .. } | Self::Recovered { .. } | Self::Unknown => None,
+            Self::Words { .. }
+            | Self::Done { .. }
+            | Self::Practising { .. }
+            | Self::Heard { .. }
+            | Self::Recovered { .. }
+            | Self::Unknown => None,
             Self::Levels { .. } => Some(Topic::Levels),
             Self::Speed { .. } => Some(Topic::Speed),
             Self::Hello { .. }

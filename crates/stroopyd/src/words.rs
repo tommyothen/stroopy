@@ -34,6 +34,15 @@ impl Words {
         (words, updater.thread().clone())
     }
 
+    /// Without your real ones, or anything to change them.
+    #[cfg(test)]
+    pub fn only(vocabulary: Vocabulary) -> Arc<Self> {
+        Arc::new(Self {
+            cfg: Mutex::default(),
+            vocabulary: RwLock::new(vocabulary),
+        })
+    }
+
     pub fn fix(&self, text: &str) -> String {
         self.vocabulary.read().unwrap().fix(text)
     }

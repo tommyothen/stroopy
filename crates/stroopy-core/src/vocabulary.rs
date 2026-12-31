@@ -89,7 +89,8 @@ impl Vocabulary {
     /// What you added by hand here beats anything from your other computers.
     pub fn new(cfg: &VocabularyConfig, learned: Learned, shared: &Shared) -> Self {
         let shared = || cfg.sync_with.iter().filter_map(|name| shared.0.get(name));
-        let added: HashSet<String> = cfg.words.iter().map(|word| key(word)).collect();
+        let added = cfg.words.iter().chain(cfg.replace.values());
+        let added: HashSet<String> = added.map(|word| key(word)).collect();
         let their_ignored = shared()
             .flat_map(|theirs| &theirs.vocabulary.ignore)
             .map(|word| key(word))
@@ -106,6 +107,7 @@ impl Vocabulary {
                 .flat_map(|theirs| &theirs.vocabulary.replace)
                 .filter(|(heard, _)| !added.contains(&key(heard)))
                 .chain(&cfg.replace)
+                .filter(|(_, meant)| !ignored.contains(&key(meant)))
                 .map(|(k, v)| (key(k), v.clone()))
                 .collect(),
             leave_alone: shared()
@@ -146,6 +148,29 @@ impl Vocabulary {
             }
         }
         vocabulary
+    }
+
+    /// Knows this one swap and nothing else.
+    pub fn swap(heard: &str, meant: &str) -> Self {
+        Self {
+            replace: HashMap::from([(key(heard), meant.to_owned())]),
+            ..Self::default()
+        }
+    }
+
+    /// Whether swaps lead into each other that didn't `before`. Dictation gets
+    /// fixed twice, so they'd come out as something else.
+    pub fn adds_chains(&self, before: &Self) -> bool {
+        !self.chains().is_subset(&before.chains())
+    }
+
+    /// What was heard, what it's swapped for, and what that turns into.
+    fn chains(&self) -> HashSet<(&str, &str, String)> {
+        let swaps = self.replace.iter();
+        swaps
+            .map(|(heard, meant)| (heard.as_str(), meant.as_str(), self.fix(meant)))
+            .filter(|(_, meant, end)| meant != end)
+            .collect()
     }
 
     /// None if it's already there, whoever added it.
@@ -276,6 +301,23 @@ impl Vocabulary {
         let key = key(word);
         self.by_key.contains_key(&key) || self.leave_alone.contains(&key) || is_name(word)
     }
+}
+
+/// Whether a swap from this could ever happen. It can't if it's too long, or has
+/// symbols in it that words get split at.
+pub fn can_swap(heard: &str) -> bool {
+    !key(heard).is_empty() && Vocabulary::swap(heard, "").fix(heard).is_empty()
+}
+
+/// Nothing but ordinary words or names, so a swap from this would change things
+/// you really meant to say.
+pub fn is_ordinary(text: &str) -> bool {
+    let mut words = text.split(|c: char| !c.is_alphanumeric());
+    words.all(|word| {
+        let mut letters = word.chars();
+        let first = letters.next().into_iter().flat_map(char::to_uppercase);
+        is_common(word) || is_common(&first.chain(letters).collect::<String>())
+    })
 }
 
 pub fn is_common(word: &str) -> bool {
@@ -523,6 +565,59 @@ mod tests {
         cfg.sync_with.clear();
         let alone = Vocabulary::new(&cfg, mine(), &shared).fix("cashy tommy, cachybarra");
         assert_eq!(alone, "cashy tommy, cachybarra");
+    }
+
+    #[test]
+    fn a_word_that_is_off_is_not_swapped_in() {
+        let mut cfg = VocabularyConfig {
+            replace: HashMap::from([("Kashi Barrow".into(), "Cachybara".into())]),
+            ..VocabularyConfig::default()
+        };
+        assert_eq!(built_in(&cfg, &[], "a kashi barrow."), "a Cachybara.");
+        cfg.ignore = vec!["Cachybara".into()];
+        assert_eq!(built_in(&cfg, &[], "a kashi barrow."), "a kashi barrow.");
+    }
+
+    #[test]
+    fn notices_swaps_that_lead_into_each_other() {
+        let theirs = "[vocabulary.replace]\nMirma = \"Mirna\"\n";
+        let shared = shared("laptop", &Learned::default(), theirs);
+        let known = |swaps: &[(&str, &str)], sync_with: &[&str]| {
+            let swaps = swaps.iter().map(|(a, b)| (a.to_string(), b.to_string()));
+            let cfg = VocabularyConfig {
+                replace: swaps.collect(),
+                sync_with: sync_with.iter().map(|name| name.to_string()).collect(),
+                ..VocabularyConfig::default()
+            };
+            Vocabulary::new(&cfg, Learned::default(), &shared)
+        };
+        let (none, laptop) = (known(&[], &[]), known(&[], &["laptop"]));
+        let chain = known(&[("Mirma", "Mirna"), ("Mirna", "Murmur")], &[]);
+        assert!(chain.adds_chains(&none));
+        assert!(!known(&[("Mirma", "Murmur"), ("Mumur", "Murmur")], &[]).adds_chains(&none));
+        assert!(known(&[("Mirna", "Murmur")], &["laptop"]).adds_chains(&laptop));
+        assert!(!known(&[("Mumur", "Mirma")], &["laptop"]).adds_chains(&laptop));
+
+        // One that was there already is no reason to refuse something else, but
+        // swapping it for another one is.
+        let tibo = ("Tebow", "Tibo");
+        let before = known(&[("Mirma", "Mirna"), ("Mirna", "Murmur"), tibo], &[]);
+        assert!(!before.adds_chains(&chain));
+        let after = known(&[("Mirma", "Tebow"), ("Mirna", "Murmur"), tibo], &[]);
+        assert!(after.adds_chains(&before));
+    }
+
+    #[test]
+    fn knows_which_swaps_are_no_good() {
+        for heard in ["Kashi Barrow", "cachy-bara", "K8s", "one two three"] {
+            assert!(can_swap(heard), "{heard}");
+        }
+        for heard in ["one two three four", "Cachy's", "cachy.bara", ""] {
+            assert!(!can_swap(heard), "{heard}");
+        }
+        for (heard, ordinary) in [("Cash back", true), ("john", true), ("cashy", false)] {
+            assert_eq!(is_ordinary(heard), ordinary, "{heard}");
+        }
     }
 
     #[test]

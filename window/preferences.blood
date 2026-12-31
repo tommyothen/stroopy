@@ -4,14 +4,14 @@ fn panel(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
     v.style(ui.Style { bg: .Some(p.paper), border: .Some(p.line), border_w: 1.0, radius: 16.0 })
 }
 
-priv fn toggle(mut v: ui.View<Msg>, key: str, on: bool, p: Palette, enabled: bool = true) {
+priv fn toggle(mut v: ui.View<Msg>, key: str, on: bool, p: Palette, enabled: bool = true, to: str = "") {
     let track = v.style(ui.Style { radius: 11.0, bg: .Some(if on { p.accent } else { p.quiet }) })
     v.row(key, ui.Box { w: .Fixed(36.0), h: .Fixed(21.0), style: track, align: .Center,
         pad: ui.Insets.xy(3.0, 0.0), justify: if on { .End } else { .Start } }) { v =>
         let knob = v.style(ui.Style { radius: 7.5, bg: .Some(if on { p.paper } else { ink(0xffffff) }) })
         v.rect("knob", ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), style: knob })
     }
-    if enabled { v.on_click(.Set { change: key.clone(), to: "", on: !on }) }
+    if enabled { v.on_click(.Set { change: key.clone(), to: to.clone(), on: !on }) }
 }
 
 fn preferences(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32) {
@@ -19,7 +19,9 @@ fn preferences(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f3
     let free = v.height() - (if v.width() <= 680.0 { 86.0 } else { clamp(v.height() * 0.09, 66.0, 104.0) })
     let name = match s.page { .Recorder => "recorder", .Words => "words", .Models => "models", _ => "sounds" }
     v.scroll(name, ui.Box.fill()) { v =>
-        v.col("content", ui.Box { min_h: free, align: .Center, justify: .Center, pad: ui.Insets.xy(0.0, 10.0) }) { v =>
+        // Words stay put when one opens, so a second click lands on it again.
+        let justify = if s.page == Page.Words { ui.Justify.Start } else { ui.Justify.Center }
+        v.col("content", ui.Box { min_h: free, align: .Center, justify, pad: ui.Insets.xy(0.0, 10.0) }) { v =>
             match s.page {
                 .Notes => ()
                 .Recorder => recorder(s, now, mut v, p, width, free)
@@ -74,7 +76,7 @@ fn models(now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32) {
     }
 }
 
-fn word_group(now: Settings, mine: bool, mut v: ui.View<Msg>, p: Palette, width: f32) {
+fn word_group(s: App, now: Settings, mine: bool, mut v: ui.View<Msg>, p: Palette, width: f32) {
     let count: u64 = 0
     for item in now.words { if item.mine == mine { count += 1 } }
     if count == 0 { return }
@@ -85,6 +87,7 @@ fn word_group(now: Settings, mine: bool, mut v: ui.View<Msg>, p: Palette, width:
     v.col(if mine { "mine" } else { "learnt" }, ui.Box { gap: 6.0 }) { v =>
         v.text("heading", if mine { "Added by you" } else { "Learned from chats" }, label(mut v, size, BOLD, p.accent))
         for row in 0..((count + cols - 1) / cols) {
+            let open: Option<u64> = .None
             v.row_ix(row, ui.Box {}) { v =>
                 let used: u64 = 0
                 while used < cols && at < now.words.len() {
@@ -97,12 +100,14 @@ fn word_group(now: Settings, mine: bool, mut v: ui.View<Msg>, p: Palette, width:
                         if !item.on {
                             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, size * 0.92, span, 1.4), fill: p.quiet })
                         }
-                        v.text_box("word", item.text, .Fixed(cell - 7.0), .Fixed(size * 1.8), label(mut v, size, REG, if item.on { p.text } else { p.quiet }))
+                        v.text_box("word", item.text, .Fixed(cell - 7.0), .Fixed(size * 1.8), label(mut v, size, REG, if item.text == s.open { p.accent } else if item.on { p.text } else { p.quiet }))
                     }
-                    v.on_click(.Set { change: "word", to: item.text.clone(), on: !item.on })
+                    v.on_click(.Word(item.text.clone()))
+                    if item.text == s.open { open = .Some(at - 1) }
                     used += 1
                 }
             }
+            if open is .Some(i) { strip(s, now.words[i], mut v, p, size, width) }
         }
     }
 }
@@ -129,8 +134,8 @@ fn words(s: App, now: Settings, mut v: ui.View<Msg>, p: Palette, width: f32) {
         if small { v.row("learn", ui.Box { align: .Center, justify: .SpaceBetween }) { v => learn(now, mut v, p) } }
         rule(mut v, p)
         if now.words.is_empty() { v.text("none", "No words yet", label(mut v, size, REG, p.text)) }
-        word_group(now, true, mut v, p, width - 2.0 * pad)
-        word_group(now, false, mut v, p, width - 2.0 * pad)
+        word_group(s, now, true, mut v, p, width - 2.0 * pad)
+        word_group(s, now, false, mut v, p, width - 2.0 * pad)
         v.col("screen", ui.Box { gap: 12.0 }) { v =>
             rule(mut v, p)
             v.row("look", ui.Box { gap: 10.0, align: .Center }) { v =>

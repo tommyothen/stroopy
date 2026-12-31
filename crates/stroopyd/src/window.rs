@@ -27,7 +27,7 @@ pub async fn run(
     textbox: Option<TextBox>,
 ) {
     let mut window = open(&program, &look.borrow_and_update());
-    // True while the words are going straight into a text box.
+    // True while the words are going somewhere else.
     let mut hidden = false;
     loop {
         let event = tokio::select! {
@@ -44,9 +44,11 @@ pub async fn run(
             Err(RecvError::Closed) => return,
         };
         let recording = matches!(event, Event::Recording { .. });
-        if recording {
+        if let Event::Recording { practice, .. } = event {
             let place = look.borrow().place;
             hidden = match &textbox {
+                // Whoever asked for it shows it.
+                _ if practice => true,
                 Some(textbox) if place == Place::Cursor => textbox.offered().await,
                 _ => false,
             };

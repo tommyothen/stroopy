@@ -44,6 +44,7 @@ never need to ask.
 | --- | --- | --- |
 | `{"event":"hello","protocol":1,"app":"Stroopy","version":"0.5.0"}` | always | Who you're talking to |
 | `{"event":"recording","ms":0}` | `state` | Listening, and for how long so far |
+| `{"event":"recording","ms":0,"practice":true}` | `state` | Listening, but only for whoever sent `practice` |
 | `{"event":"muted","on":true}` | `state` | The microphone is muted, or no longer is. It's still listening, in case that changes |
 | `{"event":"processing"}` | `state` | Transcribing and tidying up |
 | `{"event":"idle"}` | `state` | Nothing going on |
@@ -65,6 +66,7 @@ the last dictation is still being tidied, and then `recording` wins.
 - `cancelled`: it was thrown away.
 - `nothing`: there was no speech in it.
 - `failed`: the `error` just before it says why.
+- `practised`: it went to whoever sent `practice`, and nothing was typed.
 
 ## Commands
 
@@ -80,19 +82,33 @@ the last dictation is still being tidied, and then `recording` wins.
 | `{"cmd":"reload"}` | Read the config file again |
 | `{"cmd":"subscribe","to":["state"]}` | Choose your topics |
 | `{"cmd":"transcribe","path":"/a.wav"}` | Answers you with `done`: `text`, `raw`, `speech_ms` and `cleanup_ms` |
+| `{"cmd":"practice"}` | Sends you what gets said, instead of typing it. See below |
 | `{"cmd":"recover"}` | Answers you with `recovered`: `text` and how many are `left` |
 
 A line that isn't a command gets you an `error`. Commands have no other reply.
 
+### Practice
+
+`practice` answers `{"event":"practising","on":true}`. Until then, what gets said
+is typed as usual. `false` means you're dictating or another program is
+practising, so ask again later.
+
+Each recording then answers `{"event":"heard","text":"Kashi Barrow."}`, unless it
+was cancelled or failed. That's what the speech model wrote, before any fixing,
+and empty if there was no speech. It isn't typed or saved.
+
+It lasts until you disconnect, so give it a connection of its own.
+
 ## What's private
 
 What you say never goes to other programs that are listening in. Only Stroopy's
-own recorder window gets it, and whoever sent the `transcribe` or `recover`.
+own recorder window gets it, and whoever sent the `transcribe`, `practice` or
+`recover`.
 
 Any program running as you can use this socket, so any of them can start
-dictation, transcribe a file or recover a recording. That's no more than they can
-already do, since they can also open your microphone. Every use of the microphone
-shows up on your desktop as Stroopy.
+dictation, transcribe a file, ask to practise or recover a recording. That's no
+more than they can already do, since they can also open your microphone. Every
+use of the microphone shows up on your desktop as Stroopy.
 
 ## What may change
 

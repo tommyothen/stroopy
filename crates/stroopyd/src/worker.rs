@@ -46,6 +46,9 @@ pub enum Job {
     File(PathBuf, Reply),
     /// Finish the newest recording whose text never landed.
     Recover(Reply),
+    /// 16 kHz mono, to answer with what the speech model heard. It's never
+    /// typed, saved or fixed.
+    Practice(Vec<f32>, Reply),
 }
 
 struct Worker {
@@ -118,6 +121,7 @@ impl Worker {
             } => return self.dictate(&samples, &edit, screen, target, kept).await,
             Job::File(path, reply) => (self.file(&path).await, reply),
             Job::Recover(reply) => (self.recover().await, reply),
+            Job::Practice(samples, reply) => (self.practise(&samples).await, reply),
         };
         let answer = answer.unwrap_or_else(|error| Event::Error {
             message: format!("{error:#}"),
@@ -188,6 +192,15 @@ impl Worker {
             speech_ms: finished.speech_ms,
             cleanup_ms: finished.cleanup_ms,
         })
+    }
+
+    async fn practise(&self, samples: &[f32]) -> Result<Event> {
+        let said = self.transcriber.hear(samples).await;
+        self.ipc.finished(match said {
+            Ok(_) => Outcome::Practised,
+            Err(_) => Outcome::Failed,
+        });
+        Ok(Event::Heard { text: said?.text })
     }
 
     /// Finishes the newest recording that never landed and has words in it.
@@ -320,4 +333,56 @@ fn settle(ipc: &IpcServer, kept: Option<Kept>, landed: Result<()>) {
         (Err(error), None) => ipc.error(&error),
     }
     ipc.finished(result);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{cleanup::CONTEXT, words::Words};
+    use stroopy_core::{config::Engine, vocabulary::Vocabulary};
+    use tokio::{
+        io::{copy, sink, AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    #[tokio::test]
+    async fn practice_goes_unfixed_to_whoever_asked_and_nobody_else() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut cfg = Config::default();
+        cfg.speech.engine = Engine::Api {
+            url: format!("http://{}/v1", server.local_addr().unwrap()),
+            model: String::new(),
+            api_key_env: None,
+        };
+        // Hears the same thing whatever you say, once it has a second of sound.
+        tokio::spawn(async move {
+            let (mut client, _) = server.accept().await.unwrap();
+            client.read_exact(&mut [0; 32_000]).await.unwrap();
+            let answer =
+                "HTTP/1.1 200 OK\r\ncontent-length: 24\r\n\r\n{\"text\":\"Kashi Barrow.\"}";
+            client.write_all(answer.as_bytes()).await.unwrap();
+            copy(&mut client, &mut sink()).await.unwrap();
+        });
+        let words = Words::only(Vocabulary::swap("Kashi Barrow", "Cachybara"));
+        assert_eq!(words.fix("Kashi Barrow."), "Cachybara.");
+        let ipc = Arc::new(IpcServer::new(mpsc::channel(1).0));
+        let mut everyone = ipc.subscribe();
+        let engine = cfg.cleanup.engine.clone();
+        let worker = Worker {
+            transcriber: Arc::new(Transcriber::new(&cfg, words)),
+            sounds: Arc::new(Sounds::new(cfg.sounds.clone())),
+            cleanup: Arc::new(Client::new(engine, cfg.llama_server.clone(), CONTEXT)),
+            textbox: None,
+            ipc,
+            cfg,
+        };
+
+        let (reply, mut answers) = mpsc::unbounded_channel();
+        worker.run(Job::Practice(vec![0.0; 16_000], reply)).await;
+        let text = "Kashi Barrow.".to_owned();
+        assert_eq!(answers.recv().await, Some(Event::Heard { text }));
+        let result = Outcome::Practised;
+        assert_eq!(everyone.try_recv().unwrap(), Event::Finished { result });
+        assert!(everyone.try_recv().is_err());
+    }
 }

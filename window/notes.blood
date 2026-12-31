@@ -177,6 +177,18 @@ fn writing(s: App, n: Note, i: u64, mut v: ui.View<Msg>, p: Palette) {
     }
 }
 
+/// How loud you are, in `count` bars.
+fn level(s: App, count: u64, mut v: ui.View<Msg>, p: Palette) {
+    v.col("level", ui.Box.fixed(count.to_f32() * 6.0, 24.0)) { v =>
+        for k in 0..count {
+            let live = s.state == "recording" && !s.levels.is_empty()
+            let h = if live { clamp(s.levels[k % s.levels.len()] * 23.0, 3.0, 23.0) } else { (6 + (k * 7) % 15).to_f32() }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(k.to_f32() * 6.0, 12.0 - h * 0.5, 3.0, h), radius: 1.5,
+                fill: ui.Color { a: if live { 1.0 } else { 0.35 }, ..p.accent } })
+        }
+    }
+}
+
 fn tools(s: App, i: u64, mut v: ui.View<Msg>, p: Palette) {
     let small = v.width() <= 750.0
     let size = clamp(v.width() * 0.012, 15.0, 19.0)
@@ -201,15 +213,7 @@ fn tools(s: App, i: u64, mut v: ui.View<Msg>, p: Palette) {
                 _ => .Pass
             }
         }
-        let count: u64 = if small { 8 } else { 18 }
-        v.col("level", ui.Box.fixed(count.to_f32() * 6.0, 24.0)) { v =>
-            for k in 0..count {
-                let live = s.state == "recording" && !s.levels.is_empty()
-                let h = if live { clamp(s.levels[k % s.levels.len()] * 23.0, 3.0, 23.0) } else { (6 + (k * 7) % 15).to_f32() }
-                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(k.to_f32() * 6.0, 12.0 - h * 0.5, 3.0, h), radius: 1.5,
-                    fill: ui.Color { a: if live { 1.0 } else { 0.35 }, ..p.accent } })
-            }
-        }
+        level(s, if small { 8 } else { 18 }, mut v, p)
         if n.id != 0 {
             v.spacer("push", .Fill, .Fixed(1.0))
             button(mut v, "copy", "Copy", 14.0, 5.0, p.quiet, ui.Color.clear(), p, .Copy(i))
