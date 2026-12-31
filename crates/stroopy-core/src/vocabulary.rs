@@ -9,6 +9,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
+    ops::Range,
     path::PathBuf,
     sync::LazyLock,
 };
@@ -193,9 +194,21 @@ impl Vocabulary {
     }
 
     pub fn fix(&self, text: &str) -> String {
-        let words = spans(text);
         let mut fixed = String::with_capacity(text.len());
         let mut copied = 0;
+        for (at, word) in self.fixes(text) {
+            fixed.push_str(&text[copied..at.start]);
+            fixed.push_str(word);
+            copied = at.end;
+        }
+        fixed.push_str(&text[copied..]);
+        fixed
+    }
+
+    /// What `fix` changes, and into what.
+    pub fn fixes(&self, text: &str) -> Vec<(Range<usize>, &str)> {
+        let words = spans(text);
+        let mut fixes = Vec::new();
         let mut i = 0;
         while i < words.len() {
             // Longest first, so "Claude Code" wins over "Claude".
@@ -214,13 +227,10 @@ impl Vocabulary {
                 i += 1;
                 continue;
             };
-            fixed.push_str(&text[copied..words[i].0]);
-            fixed.push_str(word);
-            copied = words[i + n - 1].1;
+            fixes.push((words[i].0..words[i + n - 1].1, word));
             i += n;
         }
-        fixed.push_str(&text[copied..]);
-        fixed
+        fixes
     }
 
     fn lookup(&self, parts: &[&str]) -> Option<&str> {

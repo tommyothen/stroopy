@@ -45,6 +45,8 @@ In `stroopy settings`, teach Stroopy what the word gets heard as:
 - **Say it.** With the word open, hold your dictation key and say it a few
   times. Cross off anything that's wrong and press Save. Nothing you say there is
   typed or kept, and it ends when you close the word or leave the window.
+- **Fix it in a note.** Select up to three wrong words, type what they should be
+  and press Always fix. That fixes the whole note.
 
 These are the swaps in `[vocabulary.replace]`. They ignore capitals and
 punctuation, can be up to three words long and can't lead into each other. They
