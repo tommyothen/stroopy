@@ -52,11 +52,10 @@ impl Words {
         unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 19) };
         loop {
             let cfg = self.cfg.lock().unwrap().clone();
-            if cfg.learn && !learned_today() {
-                self.apply(learn_now());
-            }
-            if sync(&cfg.sync_with) {
-                self.apply(learned());
+            let fresh = (cfg.learn && !learned_today()).then(learn_now);
+            if sync(&cfg.sync_with) || fresh.is_some() {
+                // Straight from memory, in case they couldn't be saved.
+                self.apply(fresh.unwrap_or_else(learned));
             }
             thread::park_timeout(HOUR);
         }
