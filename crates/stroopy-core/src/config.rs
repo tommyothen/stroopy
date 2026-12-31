@@ -1,8 +1,14 @@
 //! `~/.config/stroopy/config.toml`. Every field has a default, so the file is optional.
 
-use anyhow::Context;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    fs,
+    io::Write,
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -188,6 +194,9 @@ pub struct VocabularyConfig {
     pub ignore: Vec<String>,
     /// Exact swaps, from what gets heard to what you meant.
     pub replace: HashMap<String, String>,
+    /// Your other computers, the way you'd write them after `ssh`. Stroopy
+    /// copies their words once an hour.
+    pub sync_with: Vec<String>,
 }
 
 impl Default for VocabularyConfig {
@@ -197,6 +206,7 @@ impl Default for VocabularyConfig {
             words: Vec::new(),
             ignore: Vec::new(),
             replace: HashMap::new(),
+            sync_with: Vec::new(),
         }
     }
 }
@@ -399,6 +409,23 @@ pub fn config_path() -> PathBuf {
 
 pub fn data_dir() -> PathBuf {
     xdg("XDG_DATA_HOME", ".local/share").join("stroopy")
+}
+
+/// Only you can read the file, as your words say what you work on.
+pub(crate) fn write_private(path: &Path, value: &impl Serialize) -> Result<()> {
+    let temporary = path.with_extension("tmp");
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temporary)?
+        .write_all(toml::to_string_pretty(value)?.as_bytes())?;
+    fs::rename(temporary, path)?;
+    Ok(())
 }
 
 pub fn models_dir() -> PathBuf {

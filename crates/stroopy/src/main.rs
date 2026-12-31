@@ -13,6 +13,7 @@ use stroopy_core::{
     config,
     ipc::{Command, Event, Topic},
     learn,
+    shared::Shared,
     vocabulary::{Learned, Vocabulary},
 };
 use tokio::{
@@ -142,7 +143,11 @@ fn words(text: Option<String>, learn_first: bool) -> Result<()> {
     if learn_first {
         learn::save(&learn::learn(&learn::chat_dirs()))?;
     }
-    let vocabulary = Vocabulary::new(&config::load()?.vocabulary, Learned::load()?);
+    let vocabulary = Vocabulary::new(
+        &config::load()?.vocabulary,
+        Learned::load()?,
+        &Shared::load()?,
+    );
     match text {
         Some(text) => println!("{}", vocabulary.fix(&text)),
         None => vocabulary.words().for_each(|word| println!("{word}")),

@@ -18,7 +18,8 @@ writes them. It skips code blocks, inline code, tool output and repeated
 templates. Words you type that the agent never uses go on a leave-alone list so
 Stroopy does not rewrite slang.
 
-This all happens on your machine. Learned words live in
+This all happens on your machine, and the words stay there unless you
+[share them](#sharing-words-between-your-computers). Learned words live in
 `~/.local/share/stroopy/vocabulary.toml` with `0600` permissions, so only you
 can read them. You can add or toggle words in `stroopy settings`, list them with
 `stroopy words`, check a phrase with `stroopy words "some text"`, or rescan now
@@ -35,6 +36,27 @@ ignore = ["MAC"]
 [vocabulary.replace]
 Stroopie = "Stroopy"
 ```
+
+## Sharing words between your computers
+
+List your other computers and Stroopy copies their words over SSH once an hour:
+
+```toml
+[vocabulary]
+sync_with = ["laptop"]
+```
+
+Write each one the way you would after `ssh`. It has to let you in without
+asking for a password. Do the same on the other computer to share both ways.
+
+You get the words it learned and everything under its `[vocabulary]`: `words`,
+`ignore` and `replace`. Where the two disagree, the computer you are using wins.
+Nothing changes in your own `config.toml`, and removing a word where you added
+it removes it everywhere. If a computer is off, Stroopy keeps the last words it
+sent, in `~/.local/share/stroopy/shared-vocabulary.toml`.
+
+Words go straight from one computer to the other. The other one needs its files
+in the usual places, `~/.config/stroopy` and `~/.local/share/stroopy`.
 
 ## Words on screen (experimental)
 

@@ -1,5 +1,7 @@
-//! Your words, kept up to date with the config file and your chats.
+//! Your words, kept up to date with the config file, your chats and your other
+//! computers.
 
+use anyhow::Result;
 use std::{
     sync::{Arc, Mutex, RwLock},
     thread::{self, Thread},
@@ -8,6 +10,7 @@ use std::{
 use stroopy_core::{
     config::VocabularyConfig,
     learn,
+    shared::Shared,
     vocabulary::{Learned, Vocabulary},
 };
 
@@ -19,57 +22,85 @@ pub struct Words {
 }
 
 impl Words {
-    /// Also returns the thread that learns new words every day.
+    /// Also returns the thread that keeps them up to date.
     pub fn start(cfg: VocabularyConfig) -> (Arc<Self>, Thread) {
         let words = Arc::new(Self {
-            vocabulary: RwLock::new(Vocabulary::new(&cfg, learned())),
+            vocabulary: RwLock::new(vocabulary(&cfg)),
             cfg: Mutex::new(cfg),
         });
-        let learner = thread::spawn({
+        let updater = thread::spawn({
             let words = Arc::clone(&words);
-            move || words.learn_daily()
+            move || words.keep_up_to_date()
         });
-        (words, learner.thread().clone())
+        (words, updater.thread().clone())
     }
 
     pub fn fix(&self, text: &str) -> String {
         self.vocabulary.read().unwrap().fix(text)
     }
 
-    /// Unpark the learner afterwards, in case learning was just turned on.
+    /// Unpark the thread afterwards, in case learning or syncing was just turned on.
     pub fn set(&self, cfg: VocabularyConfig) {
-        *self.vocabulary.write().unwrap() = Vocabulary::new(&cfg, learned());
-        *self.cfg.lock().unwrap() = cfg;
+        let mut current = self.cfg.lock().unwrap();
+        *self.vocabulary.write().unwrap() = vocabulary(&cfg);
+        *current = cfg;
     }
 
-    fn learn_daily(&self) {
+    /// Learns once a day, and asks your other computers once an hour as they may
+    /// have been asleep.
+    fn keep_up_to_date(&self) {
         // On Linux this only affects the calling thread.
         unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 19) };
         loop {
-            if !self.cfg.lock().unwrap().learn || learned_today() {
-                thread::park_timeout(HOUR);
-                continue;
-            }
-            let started = Instant::now();
-            let learned = learn::learn(&learn::chat_dirs());
-            let (count, secs) = (learned.words.len(), started.elapsed().as_secs());
-            tracing::info!("learned {count} words from your chats in {secs}s");
-            let saved = learn::save(&learned);
             let cfg = self.cfg.lock().unwrap().clone();
-            *self.vocabulary.write().unwrap() = Vocabulary::new(&cfg, learned);
-            if let Err(error) = saved {
-                tracing::warn!("could not save the learned words: {error:#}");
-                thread::sleep(HOUR);
+            if cfg.learn && !learned_today() {
+                self.apply(learn_now());
             }
+            self.apply(sync(&cfg.sync_with));
+            thread::park_timeout(HOUR);
         }
+    }
+
+    /// Uses whatever was just saved.
+    fn apply(&self, saved: Result<()>) {
+        if let Err(error) = saved {
+            tracing::warn!("could not save new words: {error:#}");
+            return;
+        }
+        let cfg = self.cfg.lock().unwrap();
+        *self.vocabulary.write().unwrap() = vocabulary(&cfg);
     }
 }
 
-fn learned() -> Learned {
-    Learned::load().unwrap_or_else(|error| {
+fn learn_now() -> Result<()> {
+    let started = Instant::now();
+    let learned = learn::learn(&learn::chat_dirs());
+    let (count, secs) = (learned.words.len(), started.elapsed().as_secs());
+    tracing::info!("learned {count} words from your chats in {secs}s");
+    learn::save(&learned)
+}
+
+fn sync(computers: &[String]) -> Result<()> {
+    let before = Shared::load().unwrap_or_default();
+    let mut shared = before.clone();
+    shared.update(computers);
+    if shared == before {
+        return Ok(());
+    }
+    tracing::info!("copied new words from your other computers");
+    shared.save()
+}
+
+fn vocabulary(cfg: &VocabularyConfig) -> Vocabulary {
+    let learned = Learned::load().unwrap_or_else(|error| {
         tracing::warn!("learned words unreadable, ignoring them: {error:#}");
         Learned::default()
-    })
+    });
+    let shared = Shared::load().unwrap_or_else(|error| {
+        tracing::warn!("words from other computers unreadable, ignoring them: {error:#}");
+        Shared::default()
+    });
+    Vocabulary::new(cfg, learned, &shared)
 }
 
 fn learned_today() -> bool {

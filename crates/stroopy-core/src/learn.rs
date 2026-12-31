@@ -2,15 +2,17 @@
 //!
 //! It only reads files on this machine, and keeps words, never sentences.
 
-use crate::vocabulary::{is_common, is_name, key, spans, Learned};
+use crate::{
+    config::write_private,
+    vocabulary::{is_common, is_name, key, spans, Learned},
+};
 use anyhow::Result;
 use memchr::memmem;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File},
-    io::{BufRead, BufReader, Write},
-    os::unix::fs::OpenOptionsExt,
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
 };
 
@@ -138,22 +140,8 @@ pub fn learn(dirs: &[PathBuf]) -> Learned {
     learned
 }
 
-/// Only you can read the file, as it says what you work on.
 pub fn save(learned: &Learned) -> Result<()> {
-    let path = Learned::path();
-    let temporary = path.with_extension("tmp");
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&temporary)?
-        .write_all(toml::to_string_pretty(learned)?.as_bytes())?;
-    fs::rename(temporary, path)?;
-    Ok(())
+    write_private(&Learned::path(), learned)
 }
 
 fn chats_in(dir: &Path, files: &mut Vec<PathBuf>) {
