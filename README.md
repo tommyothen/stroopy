@@ -25,7 +25,9 @@ clean-up models.
 - **Does noises.** Turn it on and it writes `[kablow]`, or attaches the sound
   itself in T3 Code and Obsidian.
 - **Stays on your machine.** Nothing leaves it unless you point a model at another
-  host. Recordings are kept until their text has landed, so a crash loses nothing.
+  host or [share your words](docs/words.md#sharing-words-between-your-computers)
+  with your other computers. Recordings are kept until their text has landed, so
+  a crash loses nothing.
 
 ## Quick start
 

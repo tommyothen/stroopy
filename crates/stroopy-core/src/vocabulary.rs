@@ -1,7 +1,10 @@
 //! Fixes names and jargon the speech model mishears, such as "Quen" for Qwen.
 //! Neither local model accepts a word list, so this edits their text instead.
 
-use crate::config::{data_dir, VocabularyConfig};
+use crate::{
+    config::{data_dir, VocabularyConfig},
+    shared::Shared,
+};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -83,19 +86,39 @@ pub struct Vocabulary {
 }
 
 impl Vocabulary {
-    pub fn new(cfg: &VocabularyConfig, learned: Learned) -> Self {
-        let ignored: HashSet<String> = cfg.ignore.iter().map(|word| key(word)).collect();
+    /// Where two computers disagree, this one wins.
+    pub fn new(cfg: &VocabularyConfig, learned: Learned, shared: &Shared) -> Self {
+        let shared = || cfg.sync_with.iter().filter_map(|name| shared.0.get(name));
+        let added: HashSet<String> = cfg.words.iter().map(|word| key(word)).collect();
+        let their_ignored = shared()
+            .flat_map(|theirs| &theirs.vocabulary.ignore)
+            .map(|word| key(word))
+            .filter(|word| !added.contains(word));
+        let ignored: HashSet<String> = cfg
+            .ignore
+            .iter()
+            .map(|word| key(word))
+            .chain(their_ignored)
+            .collect();
         let mut vocabulary = Self {
-            replace: cfg
-                .replace
-                .iter()
+            // The last of two swaps for the same thing is the one that stays.
+            replace: shared()
+                .flat_map(|theirs| &theirs.vocabulary.replace)
+                .chain(&cfg.replace)
                 .map(|(k, v)| (key(k), v.clone()))
                 .collect(),
-            leave_alone: learned.leave_alone.iter().map(|word| key(word)).collect(),
+            leave_alone: shared()
+                .flat_map(|theirs| &theirs.leave_alone)
+                .chain(&learned.leave_alone)
+                .map(|word| key(word))
+                .collect(),
             ..Self::default()
         };
         // Your own words come first, so their spelling wins.
-        for text in cfg.words.iter().cloned().chain(learned.words) {
+        let theirs =
+            shared().flat_map(|theirs| theirs.vocabulary.words.iter().chain(&theirs.words));
+        let words = cfg.words.iter().chain(&learned.words).chain(theirs);
+        for text in words.cloned() {
             if !ignored.contains(&key(&text)) {
                 vocabulary.add(text, Source::You);
             }
@@ -370,6 +393,7 @@ fn similarity(a: &str, b: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::tests::shared;
 
     fn fix(text: &str) -> String {
         let cfg = VocabularyConfig {
@@ -397,7 +421,7 @@ mod tests {
             words: words.map(String::from).to_vec(),
             leave_alone: vec!["kwen".into()],
         };
-        Vocabulary::new(&cfg, learned).fix(text)
+        Vocabulary::new(&cfg, learned, &Shared::default()).fix(text)
     }
 
     #[test]
@@ -438,7 +462,7 @@ mod tests {
             words: yours.iter().map(|word| word.to_string()).collect(),
             ..Learned::default()
         };
-        Vocabulary::new(cfg, learned).fix(text)
+        Vocabulary::new(cfg, learned, &Shared::default()).fix(text)
     }
 
     #[test]
@@ -465,6 +489,39 @@ mod tests {
         ] {
             assert_eq!(built_in(&VocabularyConfig::default(), &[], text), text);
         }
+    }
+
+    #[test]
+    fn knows_the_words_from_your_other_computers() {
+        let theirs = Learned {
+            words: vec!["Cachybara".into(), "github".into()],
+            leave_alone: vec!["terraform".into()],
+        };
+        let shared = shared(
+            "laptop",
+            &theirs,
+            "[vocabulary]\nwords = [\"OpenWRT\"]\nignore = [\"MAC\", \"Hestia\"]\n\
+             [vocabulary.replace]\n\"cashy tommy\" = \"CachyTommy\"\nmirma = \"Mirma\"\n",
+        );
+        let mut cfg = VocabularyConfig {
+            words: vec!["Hestia".into()],
+            replace: HashMap::from([("Mirma".into(), "Murmur".into())]),
+            sync_with: vec!["laptop".into()],
+            ..VocabularyConfig::default()
+        };
+        let mine = || Learned {
+            words: vec!["OpenWrt".into(), "MAC".into()],
+            ..Learned::default()
+        };
+        let heard = "cashy tommy, mirma, open wrt, hestia, cachybarra, mac, terraform";
+        assert_eq!(
+            Vocabulary::new(&cfg, mine(), &shared).fix(heard),
+            "CachyTommy, Murmur, OpenWrt, Hestia, Cachybara, mac, terraform"
+        );
+        // Taken off the list, though its last answer is still saved.
+        cfg.sync_with.clear();
+        let alone = Vocabulary::new(&cfg, mine(), &shared).fix("cashy tommy, cachybarra");
+        assert_eq!(alone, "cashy tommy, cachybarra");
     }
 
     #[test]
