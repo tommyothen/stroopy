@@ -9,7 +9,7 @@ use crate::{
     delivery::{self, Target},
     engine::Client,
     focus::{self, Window},
-    ipc::IpcServer,
+    ipc::{IpcServer, Reply},
     kept::{self, Kept},
     levels::Analyzer,
     live::Live,
@@ -46,9 +46,17 @@ struct Take {
     mute: Mute,
     muted: bool,
     analyzer: Analyzer,
-    live: Live,
-    tape: Tape,
-    started_in: JoinHandle<(Option<Window>, Option<Box<Screen>>)>,
+    purpose: Purpose,
+}
+
+enum Purpose {
+    Dictation {
+        live: Live,
+        tape: Tape,
+        started_in: JoinHandle<(Option<Window>, Option<Box<Screen>>)>,
+    },
+    /// Only for whoever asked. It stays out of text boxes and off the disk.
+    Practice(Reply),
 }
 
 enum News {
@@ -58,11 +66,22 @@ enum News {
 
 impl Take {
     async fn news(&mut self) -> Option<News> {
+        let words = async {
+            match &mut self.purpose {
+                Purpose::Dictation { live, .. } => live.updates.recv().await,
+                Purpose::Practice(_) => None,
+            }
+        };
         tokio::select! {
-            Some(words) = self.live.updates.recv() => Some(News::Words(words)),
+            Some(words) = words => Some(News::Words(words)),
             Some(muted) = self.mute.changes.recv() => Some(News::Muted(muted)),
             else => None,
         }
+    }
+
+    /// The text box it goes into, if it goes into one.
+    fn textbox<'a>(&self, textbox: Option<&'a TextBox>) -> Option<&'a TextBox> {
+        textbox.filter(|_| matches!(self.purpose, Purpose::Dictation { .. }))
     }
 }
 
@@ -200,6 +219,8 @@ pub async fn run(mut cfg: Config) -> Result<()> {
     // Ticks missed while idle would otherwise all fire when recording starts.
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut take: Option<Take> = None;
+    // Whoever last asked to practise. It's over once they've gone.
+    let mut practice: Option<Reply> = None;
     // When to free the models' memory. None once that's done.
     let after = |cfg: &Config| match cfg.unload_after_secs {
         0 => None,
@@ -240,8 +261,10 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 let Some(take) = &mut take else { continue };
                 match news {
                     News::Words(update) => {
-                        take.tape.show(update);
-                        show(&take.tape);
+                        if let Purpose::Dictation { tape, .. } = &mut take.purpose {
+                            tape.show(update);
+                            show(tape);
+                        }
                     }
                     News::Muted(muted) => {
                         take.muted = muted;
@@ -250,7 +273,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                             tracing::info!("the microphone is muted");
                             terminal::problem("Your microphone is muted");
                         }
-                        if let Some(textbox) = &textbox {
+                        if let Some(textbox) = take.textbox(textbox.as_ref()) {
                             textbox.hide(muted);
                         }
                         ipc.send(Event::Muted { on: muted });
@@ -265,7 +288,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                         continue;
                     }
                     let bands = take.analyzer.step(&take.microphone.samples.lock().unwrap());
-                    if let Some(textbox) = &textbox {
+                    if let Some(textbox) = take.textbox(textbox.as_ref()) {
                         textbox.levels(bands.clone());
                     }
                     ipc.send(Event::Levels { bands });
@@ -306,45 +329,56 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 }
                 match Microphone::open(Duration::from_secs(cfg.max_recording_secs)) {
                     Ok(microphone) => {
-                        models.wake(cfg.cleanup.enabled);
-                        let mute = Mute::watch(microphone.tag.clone());
-                        let screen = cfg.screen.clone();
-                        let started_in = tokio::spawn(async move {
-                            let window = focus::focused().await;
-                            let screen = Screen::look(&screen, window.as_ref());
-                            (window, screen)
-                        });
-                        if let (Some(textbox), Place::Cursor) = (&textbox, cfg.recorder.place) {
-                            textbox.open(cfg.recorder.size);
-                        }
-                        let samples = Arc::clone(&microphone.samples);
+                        practice = practice.filter(|reply| !reply.is_closed());
+                        models.wake(cfg.cleanup.enabled && practice.is_none());
+                        let purpose = if let Some(reply) = &practice {
+                            Purpose::Practice(reply.clone())
+                        } else {
+                            let screen = cfg.screen.clone();
+                            let started_in = tokio::spawn(async move {
+                                let window = focus::focused().await;
+                                let screen = Screen::look(&screen, window.as_ref());
+                                (window, screen)
+                            });
+                            if let (Some(textbox), Place::Cursor) = (&textbox, cfg.recorder.place) {
+                                textbox.open(cfg.recorder.size);
+                            }
+                            Purpose::Dictation {
+                                live: Live::start(
+                                    Arc::clone(&models.transcriber),
+                                    Arc::clone(&sounds),
+                                    Arc::clone(&microphone.samples),
+                                    0,
+                                ),
+                                tape: Tape::default(),
+                                started_in,
+                            }
+                        };
                         take = Some(Take {
-                            live: Live::start(
-                                Arc::clone(&models.transcriber),
-                                Arc::clone(&sounds),
-                                samples,
-                                0,
-                            ),
-                            tape: Tape::default(),
+                            mute: Mute::watch(microphone.tag.clone()),
                             microphone,
-                            mute,
                             muted: false,
                             analyzer: Analyzer::new(),
-                            started_in,
+                            purpose,
                         });
-                        ipc.set_recording(true);
+                        ipc.recording(practice.is_some());
                     }
                     Err(error) => ipc.error(&error),
                 }
             }
             (command @ (Command::Rewind | Command::Forward), mut running) => {
-                if let Some(take) = &mut running {
-                    let samples = &take.microphone.samples;
+                if let Some(Take {
+                    microphone,
+                    purpose: Purpose::Dictation { live, tape, .. },
+                    ..
+                }) = &mut running
+                {
+                    let samples = &microphone.samples;
                     let back = command == Command::Rewind;
-                    let from = take.tape.turn(back, &mut samples.lock().unwrap());
+                    let from = tape.turn(back, &mut samples.lock().unwrap());
                     if let Some(from) = from {
                         let transcriber = Arc::clone(&models.transcriber);
-                        take.live = Live::start(
+                        *live = Live::start(
                             transcriber,
                             Arc::clone(&sounds),
                             Arc::clone(samples),
@@ -353,7 +387,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                         if let Some(textbox) = &textbox {
                             textbox.rewind(back);
                         }
-                        show(&take.tape);
+                        show(tape);
                     }
                 }
                 take = running;
@@ -362,9 +396,40 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 Command::Stop | Command::Toggle,
                 Some(Take {
                     microphone,
-                    live,
-                    tape,
-                    started_in,
+                    purpose: Purpose::Practice(reply),
+                    ..
+                }),
+            ) => {
+                let give_up = |result| {
+                    ipc.finished(result);
+                    ipc.stopped();
+                };
+                match microphone.close().await {
+                    Ok(samples) if audio::has_speech(&samples) => {
+                        ipc.hand_over();
+                        models.give(Job::Practice(samples, reply))?;
+                    }
+                    Ok(_) => {
+                        let text = String::new();
+                        let _ = reply.send(Event::Heard { text });
+                        give_up(Outcome::Nothing);
+                    }
+                    Err(error) => {
+                        ipc.error(&error);
+                        give_up(Outcome::Failed);
+                    }
+                }
+            }
+            (
+                Command::Stop | Command::Toggle,
+                Some(Take {
+                    microphone,
+                    purpose:
+                        Purpose::Dictation {
+                            live,
+                            tape,
+                            started_in,
+                        },
                     ..
                 }),
             ) => {
@@ -375,7 +440,7 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                         textbox.close();
                     }
                     ipc.finished(result);
-                    ipc.set_recording(false);
+                    ipc.stopped();
                 };
                 let (started_in, screen) = started_in.await.unwrap_or_default();
                 let target = Target::of(started_in, textbox.as_ref()).await;
@@ -411,11 +476,11 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 if cancelled.muted {
                     ipc.send(Event::Muted { on: false });
                 }
-                if let Some(textbox) = &textbox {
+                if let Some(textbox) = cancelled.textbox(textbox.as_ref()) {
                     textbox.close();
                 }
                 ipc.finished(Outcome::Cancelled);
-                ipc.set_recording(false);
+                ipc.stopped();
             }
             (Command::Start, running) => take = running,
             // The socket deals with this one itself.
@@ -430,6 +495,12 @@ pub async fn run(mut cfg: Config) -> Result<()> {
                 if let Some(reply) = reply {
                     models.give(Job::File(path, reply))?;
                 }
+            }
+            (Command::Practice, running) => {
+                if let Some(reply) = reply {
+                    take_on(&mut practice, reply, running.is_some());
+                }
+                take = running;
             }
             (Command::Recover, running) => {
                 take = running;
@@ -473,8 +544,13 @@ pub async fn run(mut cfg: Config) -> Result<()> {
         }
     }
     // Stopped while you were talking, so keep what there is for next time.
-    if let Some(take) = take {
-        let samples = take.microphone.close().await?;
+    if let Some(Take {
+        microphone,
+        purpose: Purpose::Dictation { .. },
+        ..
+    }) = take
+    {
+        let samples = microphone.close().await?;
         if audio::has_speech(&samples) {
             Kept::save(&samples).context("could not keep your last recording")?;
             terminal::problem(&format!(
@@ -483,4 +559,36 @@ pub async fn run(mut cfg: Config) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whoever is practising keeps it until they've gone, so what they say can't end
+/// up with someone else. Nor can it start while you're `busy` dictating, as that
+/// still gets typed.
+fn take_on(practice: &mut Option<Reply>, reply: Reply, busy: bool) {
+    let on = !busy && practice.as_ref().is_none_or(Reply::is_closed);
+    let _ = reply.send(Event::Practising { on });
+    if on {
+        *practice = Some(reply);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn practice_waits_for_you_and_is_never_taken_from_someone() {
+        let mut practice = None;
+        let mut ask = |busy| {
+            let (reply, mut answers) = mpsc::unbounded_channel();
+            take_on(&mut practice, reply, busy);
+            let on = answers.try_recv() == Ok(Event::Practising { on: true });
+            (on, answers)
+        };
+        assert!(!ask(true).0);
+        let first = ask(false);
+        assert!(first.0 && !ask(false).0);
+        drop(first);
+        assert!(ask(false).0);
+    }
 }

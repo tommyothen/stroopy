@@ -34,7 +34,17 @@ impl Transcriber {
         }
     }
 
+    /// With your words fixed.
     pub async fn transcribe(&self, samples: &[f32]) -> Result<Said> {
+        let said = self.hear(samples).await?;
+        Ok(Said {
+            text: self.fix(&said.text),
+            ..said
+        })
+    }
+
+    /// Just as the speech model wrote it.
+    pub async fn hear(&self, samples: &[f32]) -> Result<Said> {
         let mut missed = false;
         let mut texts = Vec::new();
         for part in long::split(samples) {
@@ -46,7 +56,7 @@ impl Transcriber {
         }
         texts.retain(|text| !text.is_empty());
         Ok(Said {
-            text: self.fix(&texts.join(" ")),
+            text: texts.join(" "),
             missed,
         })
     }

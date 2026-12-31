@@ -22,7 +22,8 @@ use stroopy_core::{
         self, models_dir, Config, Engine, Place, Position, Size, SoundText, VocabularyConfig,
     },
     ipc::{Command, Event, Topic},
-    vocabulary::{key, Learned},
+    shared::Shared,
+    vocabulary::{can_swap, is_ordinary, key, Learned, Vocabulary},
     NAME,
 };
 use tokio::{
@@ -57,6 +58,23 @@ enum News {
     },
     State {
         now: &'static str,
+        /// What's being recorded won't be typed.
+        practice: bool,
+    },
+    /// Whether what you say now is practice.
+    Practising {
+        id: u64,
+        on: bool,
+    },
+    /// What one recording sounded like while you practised `word`.
+    Heard {
+        word: String,
+        tries: Vec<Try>,
+    },
+    /// What came of a `Swap`.
+    Swapped {
+        id: u64,
+        verdict: Verdict,
     },
     Levels {
         bands: Vec<f32>,
@@ -94,6 +112,31 @@ struct Word {
     /// You added it, rather than Stroopy learning it.
     mine: bool,
     on: bool,
+    /// What gets swapped for it.
+    heard: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct Try {
+    text: String,
+    verdict: Verdict,
+}
+
+/// What a swap from something would do.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Verdict {
+    Good,
+    /// It comes out as the word already.
+    Right,
+    /// You'd lose words you really meant to say.
+    Ordinary,
+    /// It would never match.
+    Never,
+    /// Another swap would change what it comes out as, or it would change theirs.
+    Clash,
+    /// The file couldn't be changed.
+    Failed,
 }
 
 #[derive(Serialize)]
@@ -125,6 +168,15 @@ enum Change {
     Word {
         to: String,
         on: bool,
+    },
+    Swap(Swap),
+    Unswap {
+        to: String,
+    },
+    /// The word you're practising. Empty when you're done.
+    Practice {
+        id: u64,
+        to: String,
     },
     Speech {
         to: String,
@@ -169,6 +221,17 @@ enum Change {
     },
     /// Setup got as far as trying it out.
     Ready,
+}
+
+/// Always write `to` where any of these are heard.
+#[derive(Debug, Deserialize)]
+struct Swap {
+    /// Comes back with the answer.
+    id: u64,
+    to: String,
+    heard: Vec<String>,
+    /// Even if they're ordinary words.
+    on: bool,
 }
 
 pub async fn run() -> Result<()> {
@@ -228,6 +291,10 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
     let mut theme = Theme::watch().await;
     // Everything still works while the daemon is stopped.
     let mut daemon = daemon().await;
+    // Its own connection, as practice lasts until that closes. However this
+    // window goes, your next dictation gets typed.
+    let mut practice: Daemon = None;
+    let mut practising = (0, String::new());
     let mut speed = (0, 0);
     // Your words, newest first. Ones switched off stay on show, so you can undo it.
     let mut mine = config::load()?.vocabulary.words;
@@ -274,6 +341,24 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
                             ask(&mut daemon, &command).await;
                             None
                         }
+                        Change::Practice { id, to } => {
+                            practice = match to.is_empty() {
+                                true => None,
+                                false => practise().await,
+                            };
+                            practising = (id, to);
+                            None
+                        }
+                        Change::Swap(asked) => {
+                            let id = asked.id;
+                            let verdict = swap(&mut mine, asked).unwrap_or_else(|error| {
+                                complain(&error);
+                                Verdict::Failed
+                            });
+                            tell(&mut to_window, News::Swapped { id, verdict }).await;
+                            ask(&mut daemon, &Command::Reload).await;
+                            settings(&mine, speed, &setup)
+                        }
                         Change::Fetch => {
                             setup.fetch(fetching.clone());
                             Some(News::Setup(setup.shown.clone()))
@@ -292,12 +377,7 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
                             Some(News::Setup(setup.shown.clone()))
                         }
                         change => {
-                            if let Change::Word { to, on: true } = &change {
-                                if !mine.contains(to) {
-                                    mine.insert(0, to.clone());
-                                }
-                            }
-                            if let Err(error) = edit_file(&change) {
+                            if let Err(error) = edit_file(&change, &mut mine) {
                                 complain(&error);
                             }
                             ask(&mut daemon, &Command::Reload).await;
@@ -321,15 +401,33 @@ async fn show(notes: &mut Notes, saves: &mut mpsc::UnboundedReceiver<bool>) -> R
                     settings(&mine, speed, &setup)
                 }
                 Some(Event::Levels { bands }) => Some(News::Levels { bands }),
-                Some(Event::Recording { .. }) => Some(News::State { now: "recording" }),
-                Some(Event::Processing) => Some(News::State { now: "processing" }),
-                Some(Event::Idle) => Some(News::State { now: "idle" }),
+                Some(Event::Recording { practice, .. }) => Some(News::State { now: "recording", practice }),
+                Some(Event::Processing) => Some(now("processing")),
+                Some(Event::Idle) => Some(now("idle")),
                 Some(_) => None,
                 None => {
                     daemon = None;
-                    Some(News::State { now: "idle" })
+                    Some(now("idle"))
                 }
             },
+            event = hear(&mut practice) => match event {
+                Some(Event::Practising { on: true }) => {
+                    Some(News::Practising { id: practising.0, on: true })
+                }
+                Some(Event::Heard { text }) => Some(heard(&practising.1, &text)),
+                // An older daemon says this straight away, as it can't do it.
+                Some(Event::Error { .. }) => Some(heard(&practising.1, "")),
+                // It has gone, or isn't free yet.
+                Some(Event::Practising { on: false }) | None => {
+                    practice = None;
+                    Some(News::Practising { id: practising.0, on: false })
+                }
+                Some(_) => None,
+            },
+            () = sleep(Duration::from_millis(250)), if practice.is_none() && !practising.1.is_empty() => {
+                practice = practise().await;
+                None
+            }
             // Only while it's stopped, such as during a restart.
             () = sleep(Duration::from_secs(2)), if daemon.is_none() => {
                 daemon = self::daemon().await;
@@ -361,6 +459,11 @@ fn look(theme: &Theme) -> News {
     }
 }
 
+fn now(now: &'static str) -> News {
+    let practice = false;
+    News::State { now, practice }
+}
+
 fn complain(error: &anyhow::Error) {
     eprintln!("{error:#}");
 }
@@ -386,11 +489,21 @@ fn change_note(notes: &mut Notes, change: &Change) -> Option<u64> {
 type Daemon = Option<Lines<BufReader<UnixStream>>>;
 
 async fn daemon() -> Daemon {
+    subscribe(vec![Topic::State, Topic::Speed, Topic::Levels]).await
+}
+
+/// Gets what you say next, from when it answers until you drop it.
+async fn practise() -> Daemon {
+    let mut daemon = subscribe(Vec::new()).await;
+    ask(&mut daemon, &Command::Practice).await;
+    daemon
+}
+
+async fn subscribe(to: Vec<Topic>) -> Daemon {
     let mut daemon = connect()
         .await
         .ok()
         .map(|daemon| BufReader::new(daemon).lines());
-    let to = vec![Topic::State, Topic::Speed, Topic::Levels];
     ask(&mut daemon, &Command::Subscribe { to }).await;
     daemon
 }
@@ -457,20 +570,112 @@ fn state(cfg: &Config, learned: &Learned, mine: &[String], speed: (u64, u64)) ->
     }
 }
 
-/// Yours first, then learned ones with the most used at the top.
+/// What the speech model heard, against the word you were saying.
+fn heard(word: &str, text: &str) -> News {
+    let vocabulary = config::load().and_then(|cfg| vocabulary(&cfg.vocabulary));
+    let vocabulary = vocabulary.inspect_err(complain).unwrap_or_default();
+    let tries = tries(text).into_iter().map(|text| Try {
+        verdict: if vocabulary.fix(&text) == word {
+            Verdict::Right
+        } else {
+            judge(&text, word)
+        },
+        text,
+    });
+    News::Heard {
+        word: word.to_owned(),
+        tries: tries.collect(),
+    }
+}
+
+fn vocabulary(cfg: &VocabularyConfig) -> Result<Vocabulary> {
+    Ok(Vocabulary::new(cfg, Learned::load()?, &Shared::load()?))
+}
+
+/// Saying a word three times in one go comes back as "Mirma, mirma. Murmur".
+fn tries(text: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    text.split_inclusive(char::is_whitespace)
+        .collect::<Vec<_>>()
+        .split_inclusive(|word| {
+            word.trim_end()
+                .ends_with(['.', ',', '!', '?', ';', ':', '…'])
+        })
+        .map(|words| once(words).concat())
+        .map(|said| trim(&said).to_owned())
+        .filter(|said| !said.is_empty() && seen.insert(key(said)))
+        .collect()
+}
+
+/// Without the repeats, if it's the same few words again and again.
+fn once<'a, 'b>(words: &'a [&'b str]) -> &'a [&'b str] {
+    let repeats = |n: &usize| {
+        let same = |(a, b): (&&str, &&str)| key(a) == key(b);
+        words.len().is_multiple_of(*n) && words.iter().zip(&words[*n..]).all(same)
+    };
+    let n = (1..words.len()).find(repeats).unwrap_or(words.len());
+    &words[..n]
+}
+
+fn trim(text: &str) -> &str {
+    text.trim_matches(|c: char| !c.is_alphanumeric())
+}
+
+fn judge(heard: &str, meant: &str) -> Verdict {
+    if !can_swap(heard) {
+        Verdict::Never
+    } else if key(heard) == key(meant) {
+        Verdict::Right
+    } else if is_ordinary(heard) {
+        Verdict::Ordinary
+    } else {
+        Verdict::Good
+    }
+}
+
+/// Saves all of them or none.
+fn swap(mine: &mut Vec<String>, mut swap: Swap) -> Result<Verdict> {
+    for heard in &mut swap.heard {
+        *heard = trim(heard).to_owned();
+        match judge(heard, &swap.to) {
+            Verdict::Good => {}
+            Verdict::Ordinary if swap.on => {}
+            verdict => return Ok(verdict),
+        }
+    }
+    Ok(match edit_file(&Change::Swap(swap), mine)? {
+        true => Verdict::Good,
+        false => Verdict::Clash,
+    })
+}
+
+/// Yours first, then learned ones with the most used at the top, then anything
+/// else that has swaps.
 fn words(cfg: &VocabularyConfig, learned: &Learned, mine: &[String]) -> Vec<Word> {
     let ignored: HashSet<String> = cfg.ignore.iter().map(|word| key(word)).collect();
     let yours = mine.iter().map(|text| (text, true));
     let learned_words = learned.words.iter().map(|text| (text, false));
+    let mut swaps: Vec<_> = cfg.replace.iter().collect();
+    swaps.sort_unstable();
+    let meant = swaps.iter().map(|&(_, meant)| (meant, true));
+    let heard = |text: &str| -> Vec<String> {
+        let its = swaps.iter().filter(|(_, meant)| key(meant) == key(text));
+        its.map(|&(heard, _)| heard.clone()).collect()
+    };
     let mut seen = HashSet::new();
     yours
         .chain(learned_words)
+        .chain(meant)
         .filter(|(text, _)| seen.insert(key(text)))
-        .map(|(text, mine)| Word {
-            text: text.clone(),
-            mine,
-            on: !ignored.contains(&key(text))
-                && (cfg.words.contains(text) || learned.words.contains(text)),
+        .map(|(text, mine)| {
+            let heard = heard(text);
+            let known = cfg.words.contains(text) || learned.words.contains(text);
+            Word {
+                text: text.clone(),
+                mine,
+                on: !ignored.contains(&key(text)) && (known || !heard.is_empty()),
+                heard,
+            }
         })
         .collect()
 }
@@ -539,7 +744,9 @@ fn file_name(path: &Path) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
-fn edit_file(change: &Change) -> Result<()> {
+/// Also adds any new words to `mine`. False if it's a swap that leads into
+/// another one, which isn't saved.
+fn edit_file(change: &Change, mine: &mut Vec<String>) -> Result<bool> {
     // Follows a link, so a config kept in a dotfiles repo stays there.
     let path = config::config_path();
     let path = path.canonicalize().unwrap_or(path);
@@ -549,8 +756,20 @@ fn edit_file(change: &Change) -> Result<()> {
         Err(error) => return Err(error.into()),
     };
     let edited = edit(&raw, change)?;
-    config::parse(&edited)?;
-    replace(&path, &edited)
+    let after = config::parse(&edited)?.vocabulary;
+    if matches!(change, Change::Swap(_)) {
+        let before = config::parse(&raw)?.vocabulary;
+        if vocabulary(&after)?.adds_chains(&vocabulary(&before)?) {
+            return Ok(false);
+        }
+    }
+    replace(&path, &edited)?;
+    for word in after.words {
+        if !mine.contains(&word) {
+            mine.insert(0, word);
+        }
+    }
+    Ok(true)
 }
 
 /// Swaps the whole file at once, so a crash can't leave half of it.
@@ -596,6 +815,7 @@ fn edit(raw: &str, change: &Change) -> Result<String> {
         | Change::Restore { .. }
         | Change::Copy { .. }
         | Change::Talk { .. }
+        | Change::Practice { .. }
         | Change::Fetch
         | Change::Bind { .. }
         | Change::Ready => {}
@@ -603,15 +823,61 @@ fn edit(raw: &str, change: &Change) -> Result<String> {
             let learned = Learned::load()?.words;
             edit_word(&mut file, to, *on, &learned)?;
         }
+        Change::Swap(Swap { to, heard, .. }) => {
+            let learned = Learned::load()?.words;
+            edit_word(&mut file, to, true, &learned)?;
+            for heard in heard {
+                edit_swap(&mut file, heard, Some(to))?;
+            }
+        }
+        Change::Unswap { to } => edit_swap(&mut file, to, None)?,
     }
     Ok(file.to_string())
 }
 
-/// Learned words can only be ignored. Yours come and go.
+/// Whatever `heard` was swapped for before, it's now `meant`, or nothing.
+fn edit_swap(file: &mut DocumentMut, heard: &str, meant: Option<&str>) -> Result<()> {
+    let swaps = table(file, "vocabulary")?
+        .entry("replace")
+        .or_insert(Item::Table(Table::new()))
+        .as_table_like_mut()
+        .context("vocabulary.replace is not a table")?;
+    let same = |old: &str| key(old) == key(heard);
+    let old = swaps.iter().map(|(old, _)| old.to_owned());
+    let old: Vec<String> = old.filter(|old| same(old)).collect();
+    // Written over if it can be, which keeps its place and its comment.
+    let stays = meant.and(old.first());
+    old.iter()
+        .filter(|old| Some(*old) != stays)
+        .for_each(|old| {
+            swaps.remove(old);
+        });
+    match (stays.and_then(|old| swaps.get_mut(old)), meant) {
+        (Some(Item::Value(old)), Some(meant)) => {
+            let around = old.decor().clone();
+            *old = meant.into();
+            *old.decor_mut() = around;
+        }
+        (_, Some(meant)) => {
+            swaps.insert(heard, toml_edit::value(meant));
+        }
+        (_, None) => {}
+    }
+    Ok(())
+}
+
+/// Learned words, and ones with swaps, can only be ignored. Yours come and go.
 fn edit_word(file: &mut DocumentMut, word: &str, on: bool, learned: &[String]) -> Result<()> {
     let wanted = key(word);
     let same = |item: &toml_edit::Value| item.as_str().is_some_and(|text| key(text) == wanted);
-    let known = learned.iter().any(|text| key(text) == wanted);
+    let swaps = table(file, "vocabulary")?.get("replace");
+    let mut swaps = swaps.and_then(Item::as_table_like).into_iter();
+    let swapped = swaps.any(|swaps| {
+        swaps
+            .iter()
+            .any(|(_, meant)| meant.as_value().is_some_and(same))
+    });
+    let known = swapped || learned.iter().any(|text| key(text) == wanted);
     list(file, "ignore")?.retain(|item| !same(item));
     let words = list(file, "words")?;
     if !on {
@@ -705,6 +971,109 @@ mod tests {
         assert_eq!(now("Qwen", false), (vec![], vec![]));
         assert_eq!(now("Qwen", true), (vec!["Qwen".into()], vec![]));
         assert!(file.to_string().contains("# names"));
+    }
+
+    #[test]
+    fn swaps_are_grouped_by_what_they_turn_into() {
+        let cfg = "[vocabulary]\nwords = [\"Murmur\"]\nignore = [\"Tibo\"]\n[vocabulary.replace]\n\
+                   Mirma = \"Murmur\"\nMumur = \"murmur\"\nTebow = \"Tibo\"\n\"open wart\" = \"OpenWrt\"\n";
+        let learned = Learned {
+            words: vec!["OpenWrt".into()],
+            ..Learned::default()
+        };
+        let cfg = config::parse(cfg).unwrap().vocabulary;
+        let words = words(&cfg, &learned, &cfg.words);
+        let word = |text: &str, mine, on, heard: &[&str]| Word {
+            text: text.into(),
+            mine,
+            on,
+            heard: heard.iter().map(|text| text.to_string()).collect(),
+        };
+        assert_eq!(
+            words,
+            [
+                word("Murmur", true, true, &["Mirma", "Mumur"]),
+                word("OpenWrt", false, true, &["open wart"]),
+                word("Tibo", true, false, &["Tebow"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn swaps_come_and_go_without_touching_the_rest() {
+        let raw = "# mine\n[vocabulary]\nwords = [\"Qwen\"] # names\n\n[vocabulary.replace]\n\
+                   # said fast\n\"Cashy Tommy\" = \"CachyTommy\" # hm\nMirma = \"Murmur\" # me\n\n[sounds]\nspot = true\n";
+        let mut file: DocumentMut = raw.parse().unwrap();
+        edit_swap(&mut file, "Kashi Barrow", Some("Cachybara")).unwrap();
+        edit_swap(&mut file, "mirma", Some("Mirna")).unwrap();
+        let added = "Mirma = \"Mirna\" # me\n\"Kashi Barrow\" = \"Cachybara\"\n";
+        assert_eq!(
+            file.to_string(),
+            raw.replace("Mirma = \"Murmur\" # me\n", added)
+        );
+        edit_swap(&mut file, "kashi barrow", None).unwrap();
+        edit_swap(&mut file, "Mirma", Some("Murmur")).unwrap();
+        assert_eq!(file.to_string(), raw);
+
+        // Switching the word off mustn't lose what it gets heard as.
+        edit_word(&mut file, "CachyTommy", false, &[]).unwrap();
+        let vocabulary = config::parse(&file.to_string()).unwrap().vocabulary;
+        assert_eq!(vocabulary.ignore, ["CachyTommy"]);
+        assert_eq!(vocabulary.replace.len(), 2);
+    }
+
+    #[test]
+    fn a_swap_replaces_every_way_it_is_written() {
+        let raw =
+            "[vocabulary.replace]\n\"Kashi Barrow\" = \"Cash\" # hm\n\"kashi-barrow\" = \"Cash\"\n";
+        for (meant, left) in [
+            (Some("Cachybara"), "\"Kashi Barrow\" = \"Cachybara\" # hm\n"),
+            (None, ""),
+        ] {
+            let mut file: DocumentMut = raw.parse().unwrap();
+            edit_swap(&mut file, "kashi barrow", meant).unwrap();
+            assert_eq!(file.to_string(), format!("[vocabulary.replace]\n{left}"));
+        }
+    }
+
+    #[test]
+    fn swaps_fit_whatever_the_file_has() {
+        for raw in ["", "[vocabulary]\nreplace = { a = \"b\" }\n"] {
+            let mut file: DocumentMut = raw.parse().unwrap();
+            edit_swap(&mut file, "Kashi Barrow", Some("Cachybara")).unwrap();
+            let swaps = config::parse(&file.to_string()).unwrap().vocabulary.replace;
+            assert_eq!(swaps["Kashi Barrow"], "Cachybara", "{raw}");
+        }
+    }
+
+    #[test]
+    fn says_when_a_swap_would_be_a_mistake() {
+        for (heard, verdict) in [
+            ("Kashi Barrow", Verdict::Good),
+            ("cachybara", Verdict::Right),
+            ("cash", Verdict::Ordinary),
+            // It's the right letters, but in too many words.
+            ("c a c hybara", Verdict::Never),
+        ] {
+            assert_eq!(judge(heard, "Cachybara"), verdict, "{heard}");
+        }
+    }
+
+    #[test]
+    fn saying_it_a_few_times_gives_each_way_it_was_heard_once() {
+        for (text, heard) in [
+            (
+                "Kashi Barrow. Cashy Bara, kashi barrow!",
+                vec!["Kashi Barrow", "Cashy Bara"],
+            ),
+            (
+                "Kashi Barrow kashi barrow Kashi Barrow.",
+                vec!["Kashi Barrow"],
+            ),
+            ("uwu.land.", vec!["uwu.land"]),
+        ] {
+            assert_eq!(tries(text), heard);
+        }
     }
 
     #[test]

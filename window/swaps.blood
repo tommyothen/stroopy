@@ -1,0 +1,206 @@
+/// Teaching Stroopy what a word gets heard as: under it on the Words page, or by
+/// saying it there.
+namespace window.settings
+
+/// Where a swap came from.
+@derive(Copy)
+enum Swap { Also, Tries }
+
+/// The word you should be practising. Asked before every wait, so it can't
+/// outlast the strip, the page or your being in this window.
+fn App.practice(s: App) -> str {
+    if s.page != Page.Words || s.step != Step.Over || !s.here || s.open.is_empty() { return "" }
+    if s.settings is .Some(now) {
+        for item in now.words { if item.text == s.open { return s.open.clone() } }
+    }
+    ""
+}
+
+/// Starts a new session whenever that changes. Nothing's practice until the
+/// daemon says so, as until then it'd get typed.
+fn App.rehearse(mut s: App) {
+    let word = s.practice()
+    if word == s.practising { return }
+    s.session += 1
+    s.ready = false
+    s.missed = false
+    s.outbox.push(Change { change: "practice", id: s.session, to: word.clone() })
+    s.practising = move word
+}
+
+fn App.shut(mut s: App) {
+    s.open = ""
+    s.also.set("")
+    s.tries.clear()
+    s.missed = false
+    s.asked = .None
+    s.verdict = ""
+}
+
+/// Hands over what was heard for `to`. If they're ordinary words you have to be `sure`.
+fn App.swap(mut s: App, from: Swap, to: str, move heard: Vec<str>, sure: bool) {
+    s.verdict = ""
+    if heard.is_empty() || to.trim().is_empty() { return }
+    s.asks += 1
+    s.asked = .Some(from)
+    s.outbox.push(Change { change: "swap", id: s.asks, to: to.trim(), on: sure, heard: move heard })
+}
+
+fn App.swapped(mut s: App, id: u64, verdict: str) {
+    let .Some(from) = s.asked else { return }
+    if id != s.asks { return }
+    s.asked = .None
+    if verdict != "good" { s.verdict = verdict.clone(); return }
+    match from {
+        .Also => s.also.set("")
+        .Tries => s.tries.clear()
+    }
+}
+
+/// Adds each new way it was heard to the list. Ordinary words start crossed off.
+fn App.tried(mut s: App, said: Said) {
+    if said.word != s.open { return }
+    s.missed = said.tries.is_empty()
+    for t in said.tries {
+        let known = false
+        for old in s.tries { if std.text.lower(old.text) == std.text.lower(t.text) { known = true } }
+        if !known { s.tries.push(Try { text: t.text.clone(), verdict: t.verdict.clone(), keep: t.verdict == "good" }) }
+    }
+}
+
+/// Why it wasn't saved, if it wasn't.
+fn problem(s: App, heard: str, to: str) -> str {
+    match s.verdict {
+        "" => ""
+        "right" => "That’s already right."
+        "ordinary" => "“$heard” is ordinary speech, so you’d get $to whenever you really mean it."
+        "never" => "It can only be one to three words, without symbols."
+        "clash" => "That clashes with how Stroopy already writes one of those words."
+        _ => "Couldn’t save that."
+    }
+}
+
+fn input(mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, w: ui.Sizing, size: f32, p: Palette, send: |move ui.FieldChange| -> Msg, move enter: Msg) {
+    v.col(key, ui.Box { w }) { v =>
+        // Empty, it shows the hint in the same style.
+        let style = label(mut v, size, REG, if f.value.is_empty() { p.quiet } else { p.text })
+        v.text_field("field", hint, f, ui.FieldSpec { h: .Fixed(size * 1.6), style }, send)
+        v.on_key(.Enter, ui.Mods {}, move enter)
+        v.on_key(.Escape, ui.Mods {}, .Shut)
+        let line = v.style(ui.Style { bg: .Some(p.quiet) })
+        v.rect("line", ui.Box { h: .Fixed(1.0), style: line })
+    }
+}
+
+fn small(mut v: ui.View<Msg>, key: str, title: str, size: f32, p: Palette, move msg: Msg) {
+    button(mut v, key, title, size, 7.0, p.quiet, ui.Color.clear(), p, move msg)
+}
+
+/// What the open word gets heard as, and what it sounds like when you say it.
+fn strip(s: App, item: Word, mut v: ui.View<Msg>, p: Palette, size: f32, width: f32) {
+    let room = width - 18.0
+    let text = label(mut v, size, REG, p.text)
+    let quiet = label(mut v, size, REG, p.quiet)
+    let high = size * 1.8
+    v.row("strip", ui.Box {}) { v =>
+        let edge = v.style(ui.Style { bg: .Some(p.accent) })
+        v.rect("edge", ui.Box { w: .Fixed(2.0), h: .Fill, style: edge })
+        v.col("inside", ui.Box { w: .Fixed(width - 2.0), gap: 8.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 0.0, bottom: 6.0 } }) { v =>
+            v.row("head", ui.Box { align: .Center, gap: 10.0 }) { v =>
+                v.text("title", "Also heard as", quiet)
+                v.spacer("push", .Fill, .Fixed(1.0))
+                v.text("use", "Use this word", label(mut v, 15.0, REG, p.text))
+                toggle(mut v, "word", item.on, p, true, item.text)
+            }
+            // As many as fit on each line, then room to type another.
+            let font = ui.Font.sized(size, REG)
+            let at: u64 = 0
+            let line: u64 = 0
+            let typed = false
+            while !typed {
+                v.row_ix(line, ui.Box { h: .Fixed(size + 24.0), align: .Center, gap: 14.0 }) { v =>
+                    let left = room
+                    let first = at
+                    while at < item.heard.len() {
+                        let wide = std.num.min<f32>(v.measure_text(item.heard[at], font) + 3.0, room - 60.0)
+                        if at > first && wide + 44.0 > left { break }
+                        left -= wide + 44.0
+                        v.row_ix(at, ui.Box { w: .Hug, align: .Center }) { v =>
+                            v.text_box("heard", item.heard[at], .Fixed(wide), .Fixed(high), text)
+                            small(mut v, "remove", "×", size, p, .Unswap(item.heard[at].clone()))
+                        }
+                        at += 1
+                    }
+                    if at == item.heard.len() && (left > 190.0 || at == first) {
+                        typed = true
+                        input(mut v, "also", "Add another", s.also, .Fill, size, p, { move change => Msg.Also(move change) }, .AddAlso(false))
+                        if !s.also.value.is_empty() { button(mut v, "add", "Add", 15.0, 12.0, p.paper, p.accent, p, .AddAlso(false)) }
+                    }
+                }
+                line += 1
+            }
+            let why = problem(s, s.also.value.trim(), item.text)
+            if !why.is_empty() {
+                v.row("why", ui.Box { align: .Center, gap: 14.0 }) { v =>
+                    v.text_box("text", why, .Fill, .Fixed(if v.measure_text(why, ui.Font.sized(15.0, REG)) > room - 160.0 { 66.0 } else { 24.0 }), label(mut v, 15.0, REG, p.accent))
+                    if s.verdict == "ordinary" { button(mut v, "anyway", "Add anyway", 15.0, 12.0, p.text, p.hover, p, .AddAlso(true)) }
+                }
+            }
+            say(s, item, mut v, p, size)
+        }
+    }
+}
+
+/// Only asks you to speak once it won't get typed.
+fn App.hint(s: App) -> str {
+    let hold = if s.key.is_empty() { "your key" } else { s.key }
+    if s.state == "recording" && !s.private { "This one gets typed as usual" }
+        else if !s.here { "Paused while you’re in another window" }
+        else if !s.ready { if s.missed { "Restart Stroopy to use this" } else { "Getting ready" } }
+        else if s.state == "recording" { "Listening" }
+        else if s.state == "processing" && s.private { "Working it out" }
+        else if s.missed { "Didn’t catch that. Hold $hold and try again" }
+        else { "Hold $hold and say it a few times" }
+}
+
+fn say(s: App, item: Word, mut v: ui.View<Msg>, p: Palette, size: f32) {
+    let quiet = label(mut v, size, REG, p.quiet)
+    let live = s.state == "recording" && s.private && s.ready
+    v.row("say", ui.Box { h: .Fixed(size * 1.8), align: .Center, gap: 14.0 }) { v =>
+        v.text("hint", s.hint(), if live { label(mut v, size, REG, p.accent) } else { quiet })
+        if live { level(s, 8, mut v, p) }
+    }
+    if s.tries.is_empty() { return }
+    rule(mut v, p)
+    v.text("heading", "Stroopy heard", label(mut v, size, BOLD, p.accent))
+    for i in 0..s.tries.len() {
+        let t = s.tries[i]
+        let good = t.keep || t.verdict == "right"
+        v.row_ix(i, ui.Box { h: .Fixed(size * 1.9), align: .Center, gap: 10.0 }) { v =>
+            v.col("said", ui.Box { h: .Fixed(size * 1.8) }) { v =>
+                if !good {
+                    let span = v.measure_text(t.text, ui.Font.sized(size, REG))
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, size * 0.92, span, 1.4), fill: p.quiet })
+                }
+                v.text_box("text", t.text, .Fill, .Fixed(size * 1.8), label(mut v, size, REG, if good { p.text } else { p.quiet }))
+            }
+            if t.verdict == "right" { v.text("right", "Already right", label(mut v, size, REG, p.accent)) }
+            if t.verdict == "ordinary" { v.text("ordinary", "Ordinary words", label(mut v, 15.0, REG, p.quiet)) }
+            if t.verdict == "never" { v.text("never", "Too long to fix", label(mut v, 15.0, REG, p.quiet)) }
+            if t.keep { small(mut v, "cross", "×", size, p, .Cross(i)) }
+            else if t.verdict == "good" || t.verdict == "ordinary" { small(mut v, "keep", "Keep", 15.0, p, .Cross(i)) }
+        }
+    }
+    if s.kept().is_empty() { return }
+    rule(mut v, p)
+    v.row("foot", ui.Box { align: .Center, gap: 14.0 }) { v =>
+        v.text_box("what", "These will come out as ${item.text}", .Fill, .Fixed(size * 1.6), quiet)
+        button(mut v, "save", "Save", 16.0, 18.0, p.paper, p.accent, p, .Keep)
+    }
+}
+
+fn App.kept(s: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in s.tries { if t.keep { out.push(t.text.clone()) } }
+    out
+}

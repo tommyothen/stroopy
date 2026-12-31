@@ -1,9 +1,16 @@
 namespace window.settings
 
 @derive(std.Json)
-struct Change { change: str, id: u64 = 0, to: str = "", on: bool = false }
+struct Change { change: str, id: u64 = 0, to: str = "", on: bool = false, heard: Vec<str> = [] }
 @derive(std.Json)
-struct Word { text: str, mine: bool, on: bool }
+struct Word { text: str, mine: bool, on: bool, heard: Vec<str> }
+/// A verdict is `good`, `right`, `ordinary`, `never` or `failed`.
+@derive(std.Json)
+struct Try { text: str, verdict: str, keep: bool = false }
+@derive(std.Json)
+struct Said { word: str, tries: Vec<Try> }
+@derive(std.Json)
+struct Swapped { id: u64, verdict: str }
 @derive(std.Json)
 struct Model { name: str, file: str, on: bool }
 @derive(std.Json)
@@ -34,7 +41,9 @@ struct Theme { dark: bool, still: bool }
 @derive(std.Json, Copy)
 struct Saved { ok: bool }
 @derive(std.Json)
-struct State { now: str }
+struct State { now: str, practice: bool }
+@derive(std.Json)
+struct Practising { id: u64, on: bool }
 @derive(std.Json)
 struct Levels { bands: Vec<f32> }
 
@@ -93,11 +102,28 @@ fn receive(mut s: App, line: [u8]) -> bool fails { std.json.Bad } {
             }
         }
         "saved" => { s.saved = std.json.decode_bytes<Saved>(line)?.ok }
-        "state" => { s.state = std.json.decode_bytes<State>(line)?.now }
+        "state" => {
+            let news = std.json.decode_bytes<State>(line)?
+            // It's still practice while that gets worked out.
+            if news.now == "recording" { s.private = news.practice }
+            s.state = news.now
+        }
+        "practising" => {
+            let news = std.json.decode_bytes<Practising>(line)?
+            if news.id == s.session {
+                s.ready = news.on
+                s.missed = false
+            }
+        }
+        "heard" => s.tried(std.json.decode_bytes<Said>(line)?)
+        "swapped" => {
+            let news = std.json.decode_bytes<Swapped>(line)?
+            s.swapped(news.id, news.verdict)
+        }
         "levels" => {
             if s.state != "recording" { return false }
             s.levels = std.json.decode_bytes<Levels>(line)?.bands
-            return s.page == Page.Notes
+            return s.page == Page.Notes || s.page == Page.Words
         }
         _ => return false
     }

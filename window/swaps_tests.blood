@@ -1,0 +1,66 @@
+namespace window.settings
+
+const SETTINGS: str = "{\"kind\":\"settings\",\"name\":\"Stroopy\",\"place\":\"cursor\",\"size\":\"small\",\"position\":\"top\",\"dust\":true,\"learn\":true,\"words\":[{\"text\":\"Murmur\",\"mine\":true,\"on\":true,\"heard\":[\"Mirma\"]}],\"can_look\":true,\"look\":false,\"speech\":[],\"cleanup\":{\"name\":\"\",\"file\":\"\",\"on\":true},\"can_spot\":true,\"spot\":true,\"write\":\"clip\",\"speech_ms\":0,\"cleanup_ms\":0}"
+
+fn app() -> App {
+    App { demo: window.demo.Demo.new(1.0) }
+}
+
+fn tell(mut s: App, line: str) {
+    let input = std.bytes.Bytes.new()
+    input.push_str("$line\n")
+    let _ = read_lines(mut input, 0, mut s)
+}
+
+test "you're only asked to speak once it won't be typed" {
+    let app = app()
+    tell(mut app, SETTINGS)
+    app.page = Page.Words
+    app.here = true
+    app.open = "Murmur"
+    app.rehearse()
+    assert app.outbox[0].to == "Murmur" && app.hint() == "Getting ready"
+    // You were already dictating.
+    tell(mut app, "{\"kind\":\"state\",\"now\":\"recording\",\"practice\":false}")
+    assert app.hint() == "This one gets typed as usual"
+    // Someone else is practising.
+    tell(mut app, "{\"kind\":\"state\",\"now\":\"recording\",\"practice\":true}")
+    assert app.hint() == "Getting ready"
+    tell(mut app, "{\"kind\":\"practising\",\"id\":1,\"on\":true}")
+    assert app.hint() == "Listening"
+    app.state = "idle"
+    assert app.hint() == "Hold your key and say it a few times"
+    tell(mut app, "{\"kind\":\"practising\",\"id\":1,\"on\":false}")
+    assert app.hint() == "Getting ready"
+    // An older daemon can't do it.
+    app.tried(Said { word: "Murmur", tries: [] })
+    assert app.hint() == "Restart Stroopy to use this"
+    // Late news about the last time it was open.
+    app.shut()
+    app.rehearse()
+    app.open = "Murmur"
+    app.rehearse()
+    tell(mut app, "{\"kind\":\"practising\",\"id\":1,\"on\":true}")
+    assert !app.ready
+    // It's over if you leave the window or the page, or the word goes.
+    app.here = false
+    assert app.practice() == ""
+    app.here = true
+    app.page = Page.Notes
+    assert app.practice() == ""
+    app.page = Page.Words
+    app.open = "Gone"
+    assert app.practice() == ""
+}
+
+test "ordinary words start crossed off, and late news about another word is ignored" {
+    let app = app()
+    app.open = "Cachybara"
+    let tries: Vec<Try> = [Try { text: "Kashi Barrow", verdict: "good" }, Try { text: "Cash", verdict: "ordinary" }, Try { text: "Cachybara", verdict: "right" }]
+    app.tried(Said { word: "Murmur", tries: tries.clone() })
+    assert app.tries.is_empty()
+    app.tried(Said { word: "Cachybara", tries: tries.clone() })
+    app.tried(Said { word: "Cachybara", tries })
+    assert app.tries.len() == 3
+    assert app.kept() == ["Kashi Barrow"]
+}

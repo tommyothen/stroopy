@@ -21,9 +21,9 @@ Stroopy does not rewrite slang.
 This all happens on your machine, and the words stay there unless you
 [share them](#sharing-words-between-your-computers). Learned words live in
 `~/.local/share/stroopy/vocabulary.toml` with `0600` permissions, so only you
-can read them. You can add or toggle words in `stroopy settings`, list them with
-`stroopy words`, check a phrase with `stroopy words "some text"`, or rescan now
-with `stroopy words --learn`.
+can read them. You can add words and switch them on or off in `stroopy settings`,
+list them with `stroopy words`, check a phrase with `stroopy words "some text"`,
+or rescan now with `stroopy words --learn`.
 
 Add your own overrides in `config.toml`:
 
@@ -36,6 +36,23 @@ ignore = ["MAC"]
 [vocabulary.replace]
 Stroopie = "Stroopy"
 ```
+
+## When a word gets heard wrong
+
+In `stroopy settings`, teach Stroopy what the word gets heard as:
+
+- **Type it.** Click a word on the Words page to see and change the list.
+- **Say it.** With the word open, hold your dictation key and say it a few
+  times. Cross off anything that's wrong and press Save. Nothing you say there is
+  typed or kept, and it ends when you close the word or leave the window.
+
+These are the swaps in `[vocabulary.replace]`. They ignore capitals and
+punctuation, can be up to three words long and can't lead into each other. They
+apply everywhere, so Stroopy asks before saving one made only of ordinary words:
+swap "cash" for "Cachybara" and you could never say "cash" again.
+
+**Switching a word off stops its swaps too.** They stay in the file, and work
+again once you switch it back on. A word that's off is in `ignore`.
 
 ## Sharing words between your computers
 
